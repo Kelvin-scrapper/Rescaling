@@ -7,6 +7,14 @@ import Overview from './pages/Overview';
 import Shifts from './pages/Shifts';
 import Operators from './pages/Operators';
 import OperatorDetail from './pages/OperatorDetail';
+import Users from './pages/Users';
+import Logs from './pages/Logs';
+
+// Admin-only pages: others are sent back to the overview.
+function AdminOnly({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  return user?.role === 'Admin' ? <>{children}</> : <Navigate to="/" replace />;
+}
 import Layout from './components/Layout';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -45,6 +53,8 @@ export default function App() {
             <Route path="operators" element={<Operators />} />
             <Route path="operators/:id" element={<OperatorDetail />} />
             <Route path="shifts" element={<Shifts />} />
+            <Route path="users" element={<AdminOnly><Users /></AdminOnly>} />
+            <Route path="users/logs" element={<AdminOnly><Logs /></AdminOnly>} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

@@ -13,6 +13,7 @@ const authRoutes = require('./routes/auth');
 const deploymentsRoutes = require('./routes/deployments');
 const shiftsRoutes = require('./routes/shifts');
 const operatorsRoutes = require('./routes/operators');
+const usersRoutes = require('./routes/users');
 const syncRoutes = require('./routes/sync');
 const { startRescalingSync } = require('./jobs/syncRescaling');
 const TokenBlacklist = require('./models/TokenBlacklist');
@@ -38,6 +39,7 @@ app.use('/auth', authRoutes);
 app.use('/deployments', deploymentsRoutes);
 app.use('/shifts', shiftsRoutes);
 app.use('/operators', operatorsRoutes);
+app.use('/users', usersRoutes);
 app.use('/sync', syncRoutes);
 
 app.get('/health', async (req, res) => {

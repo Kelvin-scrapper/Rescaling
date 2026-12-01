@@ -13,6 +13,24 @@ CREATE TABLE IF NOT EXISTS users (
   deactivated_at TIMESTAMPTZ
 );
 
+-- When each person last signed in (added after the first release).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
+
+-- Activity log shown to Admins: sign-ins (and failures), sign-outs, account
+-- changes and manual syncs. user_email is kept as text so entries survive
+-- account changes and record failed attempts for unknown emails.
+CREATE TABLE IF NOT EXISTS audit_log (
+  id SERIAL PRIMARY KEY,
+  at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  user_email TEXT,
+  action TEXT NOT NULL,
+  detail TEXT,
+  ip TEXT
+);
+CREATE INDEX IF NOT EXISTS audit_log_at_idx ON audit_log (at DESC);
+CREATE INDEX IF NOT EXISTS audit_log_user_idx ON audit_log (user_id, at DESC);
+
 -- Revoked JWTs (by jti) are recorded here so logout can work with stateless tokens.
 CREATE TABLE IF NOT EXISTS token_blacklist (
   jti TEXT PRIMARY KEY,

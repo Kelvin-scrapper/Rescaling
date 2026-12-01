@@ -1,6 +1,6 @@
 import { useState  } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { Download, LogOut, RefreshCw } from 'lucide-react';
+import { Download, History, LogOut, RefreshCw } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { usePage } from '../lib/pageContext';
 import { apiFetch, ApiError } from '../lib/api';
@@ -19,7 +19,11 @@ export default function Layout() {
   const { pathname } = useLocation();
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
-  const page = NAV.find((n) => (n.end ? pathname === n.to : pathname.startsWith(n.to)))?.label ?? 'Overview';
+  const isAdmin = user?.role === 'Admin';
+  const nav = isAdmin ? [...NAV, { to: '/users', label: 'Users' }] : NAV;
+  const page = pathname.startsWith('/users/logs')
+    ? 'Logs'
+    : nav.find((n) => ('end' in n && n.end ? pathname === n.to : pathname.startsWith(n.to)))?.label ?? 'Overview';
   const failed = status?.last?.finishedAt && status.last.ok === false;
 
   const syncNow = async () => {
@@ -48,11 +52,11 @@ export default function Layout() {
           </nav>
 
           <nav aria-label="Main" className="flex items-center gap-1 rounded-lg bg-line-soft p-1">
-            {NAV.map((item) => (
+            {nav.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
-                end={item.end}
+                end={'end' in item ? item.end : item.to === '/users'}
                 className={({ isActive }) =>
                   cn(
                     'rounded-md px-3 py-1.5 text-sm font-semibold transition-colors',
@@ -73,6 +77,17 @@ export default function Layout() {
               <span className={cn('h-2 w-2 rounded-full', failed ? 'bg-crit' : 'bg-good')} aria-hidden="true" />
               {failed ? 'Last sync failed' : `Synced ${formatRelativeTime(status?.lastOk?.finishedAt)}`}
             </span>
+            {isAdmin && (
+              <Link
+                to="/users/logs"
+                className={cn(
+                  'inline-flex h-10 items-center gap-2 rounded-lg border px-4 text-sm font-semibold',
+                  pathname.startsWith('/users/logs') ? 'border-accent bg-accent-soft text-accent-dark' : 'border-line bg-surface hover:border-faint'
+                )}
+              >
+                <History size={16} aria-hidden="true" /> Logs
+              </Link>
+            )}
             <Button onClick={() => runExport?.()} disabled={!runExport}>
               <Download size={16} aria-hidden="true" /> Export CSV
             </Button>

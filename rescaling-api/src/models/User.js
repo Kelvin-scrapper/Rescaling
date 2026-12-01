@@ -72,6 +72,29 @@ async function verifyPassword(user, password) {
   return bcrypt.compare(password, user ? user.password_hash : DUMMY_HASH);
 }
 
+// What the admin Users page shows (never the password hash).
+const PUBLIC_COLUMNS = `id, name, email, role, created_at AS "createdAt",
+  deactivated_at IS NULL AS active, deactivated_at AS "deactivatedAt", last_login_at AS "lastLoginAt"`;
+
+async function list() {
+  const { rows } = await pool.query(`SELECT ${PUBLIC_COLUMNS} FROM users ORDER BY deactivated_at IS NOT NULL, lower(name)`);
+  return rows;
+}
+
+async function findById(id) {
+  const { rows } = await pool.query(`SELECT ${PUBLIC_COLUMNS} FROM users WHERE id = $1`, [id]);
+  return rows[0] || null;
+}
+
+async function countActiveAdmins() {
+  const { rows } = await pool.query(`SELECT COUNT(*)::int AS n FROM users WHERE role = 'Admin' AND deactivated_at IS NULL`);
+  return rows[0].n;
+}
+
+async function touchLogin(id) {
+  await pool.query('UPDATE users SET last_login_at = now() WHERE id = $1', [id]);
+}
+
 module.exports = {
   ROLES,
   MAX_EMAIL_LENGTH,
@@ -79,8 +102,12 @@ module.exports = {
   MAX_PASSWORD_LENGTH,
   findByEmail,
   findActiveById,
+  findById,
+  list,
   count,
+  countActiveAdmins,
   create,
   update,
+  touchLogin,
   verifyPassword,
 };

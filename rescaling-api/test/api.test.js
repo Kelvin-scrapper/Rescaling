@@ -290,6 +290,87 @@ describe('shifts', () => {
   });
 });
 
+describe('users (Admin)', () => {
+  let newId;
+
+  it('is Admin-only', async () => {
+    assert.equal((await t.request('GET', '/users', tokens.viewer)).status, 403);
+    assert.equal((await t.request('POST', '/users', tokens.viewer, {})).status, 403);
+    assert.equal((await t.request('GET', '/users/logs', tokens.viewer)).status, 403);
+  });
+
+  it('lists accounts with last sign-in, never password hashes', async () => {
+    const res = await t.request('GET', '/users', tokens.admin);
+    assert.equal(res.status, 200);
+    const admin = res.body.find((u) => u.email === 'admin@execo.com');
+    assert.ok(admin.lastLoginAt, 'last sign-in recorded');
+    assert.equal(JSON.stringify(res.body).includes('password'), false);
+  });
+
+  it('creates an @execo.com account that can then sign in', async () => {
+    const res = await t.request('POST', '/users', tokens.admin, { name: 'Nia New', email: 'Nia@Execo.com', role: 'Viewer', password: 'welcome-123' });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.equal(res.body.email, 'nia@execo.com');
+    assert.equal(res.body.active, true);
+    newId = res.body.id;
+    assert.ok(await t.login('nia@execo.com', 'welcome-123'));
+  });
+
+  it('refuses bad input: other domain, duplicate, short password, bad role', async () => {
+    const base = { name: 'X', email: 'x@execo.com', role: 'Viewer', password: 'long-enough' };
+    assert.equal((await t.request('POST', '/users', tokens.admin, { ...base, email: 'x@gmail.com' })).status, 400);
+    assert.equal((await t.request('POST', '/users', tokens.admin, { ...base, email: 'nia@execo.com' })).status, 409);
+    assert.equal((await t.request('POST', '/users', tokens.admin, { ...base, password: 'short' })).status, 400);
+    assert.equal((await t.request('POST', '/users', tokens.admin, { ...base, role: 'Boss' })).status, 400);
+  });
+
+  it('resets a password, changes role, deactivates and reactivates', async () => {
+    let res = await t.request('PATCH', `/users/${newId}`, tokens.admin, { password: 'another-pass-1', role: 'Admin' });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.role, 'Admin');
+    const tokenNia = await t.login('nia@execo.com', 'another-pass-1');
+    assert.ok(tokenNia);
+
+    res = await t.request('PATCH', `/users/${newId}`, tokens.admin, { active: false });
+    assert.equal(res.body.active, false);
+    assert.equal((await t.request('GET', '/auth/me', tokenNia)).status, 401, 'session ends at once');
+    const login = await t.request('POST', '/auth/login', null, { email: 'nia@execo.com', password: 'another-pass-1' });
+    assert.equal(login.status, 403);
+
+    res = await t.request('PATCH', `/users/${newId}`, tokens.admin, { active: true, role: 'Viewer' });
+    assert.equal(res.body.active, true);
+  });
+
+  it('protects the admin from locking themselves out', async () => {
+    const { body: users } = await t.request('GET', '/users', tokens.admin);
+    const me = users.find((u) => u.email === 'admin@execo.com');
+    assert.equal((await t.request('PATCH', `/users/${me.id}`, tokens.admin, { active: false })).status, 400);
+    assert.equal((await t.request('PATCH', `/users/${me.id}`, tokens.admin, { role: 'Viewer' })).status, 400);
+    assert.equal((await t.request('PATCH', '/users/99999', tokens.admin, { name: 'x' })).status, 404);
+  });
+
+  it('logs sign-ins, failures and account changes, newest first', async () => {
+    const res = await t.request('GET', '/users/logs', tokens.admin);
+    assert.equal(res.status, 200);
+    const actions = res.body.entries.map((e) => e.action);
+    for (const a of ['login', 'login_failed', 'user_created', 'password_reset', 'user_deactivated', 'user_reactivated', 'user_updated', 'sync_manual']) {
+      assert.ok(actions.includes(a), `missing ${a}`);
+    }
+    const created = res.body.entries.find((e) => e.action === 'user_created');
+    assert.equal(created.userEmail, 'admin@execo.com');
+    assert.match(created.detail, /nia@execo\.com/);
+    const times = res.body.entries.map((e) => new Date(e.at).getTime());
+    assert.deepEqual([...times].sort((a, b) => b - a), times);
+  });
+
+  it('filters the log by user and action', async () => {
+    const res = await t.request('GET', `/users/logs?user=${newId}&action=login`, tokens.admin);
+    assert.ok(res.body.entries.length >= 1);
+    assert.ok(res.body.entries.every((e) => e.userId === newId && e.action === 'login'));
+    assert.equal((await t.request('GET', '/users/logs?action=nope', tokens.admin)).status, 400);
+  });
+});
+
 describe('logout', () => {
   it('revokes the token', async () => {
     assert.equal((await t.request('POST', '/auth/logout', tokens.viewer)).status, 204);

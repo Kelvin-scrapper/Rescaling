@@ -150,3 +150,25 @@ export interface OperatorHistory {
     shared: number;
   };
 }
+
+export interface Account {
+  id: number;
+  name: string;
+  email: string;
+  role: UserRole;
+  createdAt: string;
+  active: boolean;
+  deactivatedAt: string | null;
+  lastLoginAt: string | null;
+}
+
+export interface AuditEntry {
+  id: number;
+  at: string;
+  userId: number | null;
+  userEmail: string | null;
+  userName: string | null;
+  action: string;
+  detail: string | null;
+  ip: string | null;
+}
