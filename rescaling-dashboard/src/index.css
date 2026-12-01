@@ -1,0 +1,53 @@
+@import "tailwindcss";
+
+/* Rescaling Ops palette: clean neutral surfaces, one sky-blue accent, and a
+   single-hue sequential ramp for the deployment heatmap. Red/orange are
+   reserved for flags (duplicates / shared devices) and always come with an
+   icon or label. */
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  --color-page: #f8fafc;
+  --color-surface: #ffffff;
+  --color-ink: #0f172a;
+  --color-muted: #64748b;
+  --color-faint: #94a3b8;
+  --color-line: #e2e8f0;
+  --color-line-soft: #f1f5f9;
+
+  --color-accent: #0284c7;
+  --color-accent-dark: #0369a1;
+  --color-accent-soft: #e0f2fe;
+
+  /* Heatmap ramp (light -> dark), one hue */
+  --color-heat-0: #f1f5f9;
+  --color-heat-1: #e0f2fe;
+  --color-heat-2: #bae6fd;
+  --color-heat-3: #0ea5e9;
+  --color-heat-4: #0369a1;
+
+  --color-dup: #c2410c;          /* duplicates: text/icon */
+  --color-dup-soft: #fff1e6;
+  --color-dup-line: #fdba74;
+  --color-crit: #dc2626;         /* duplicate marker */
+  --color-crit-soft: #fef2f2;
+  --color-shared: #f59e0b;       /* shared-device marker */
+  --color-shared-soft: #fffbeb;
+  --color-good: #16a34a;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background-color: var(--color-page);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}

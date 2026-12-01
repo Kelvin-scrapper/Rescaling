@@ -1,0 +1,31 @@
+{
+  "name": "rescaling-api",
+  "version": "1.0.0",
+  "description": "API for the Rescaling field dashboard: syncs deployments and shifts from Rescaling into Postgres",
+  "main": "src/index.js",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 test/*.test.js",
+    "start": "node src/index.js",
+    "dev": "nodemon src/index.js",
+    "db:setup": "node db/setup.js",
+    "db:seed": "node db/seed.js",
+    "db:hash": "node db/hash-password.js",
+    "sync": "node src/jobs/syncRescaling.js"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "type": "commonjs",
+  "dependencies": {
+    "bcrypt": "^6.0.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^5.1.0",
+    "express-rate-limit": "^7.5.0",
+    "jsonwebtoken": "^9.0.2",
+    "pg": "^8.13.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.2.17",
+    "nodemon": "^3.1.9"
+  }
+}
