@@ -172,3 +172,117 @@ export interface AuditEntry {
   detail: string | null;
   ip: string | null;
 }
+
+export interface DeviceSearchResult {
+  device: string;
+  handovers: number;
+  daysOut: number;
+  lastDay: string;
+}
+
+export interface DeviceDeployment {
+  id: string;
+  day: string;
+  time: string;
+  handedOverAt: string;
+  operatorId: string;
+  operator: string;
+  businessName: string | null;
+}
+
+export interface DeviceShift {
+  id: string;
+  day: string;
+  operator: string | null;
+  manager: string | null;
+  recordedHours: number | null;
+  approvedHours: number | null;
+  refusedHours: number | null;
+  waitingHours: number | null;
+  yield: number | null;
+}
+
+export interface DeviceHistory {
+  device: string;
+  model: string | null;
+  kind: string | null;
+  footageError: string | null;
+  totals: {
+    handovers: number;
+    daysDeployed: number;
+    operators: number;
+    firstDeployed: string | null;
+    lastDeployed: string | null;
+    shifts: number;
+    recordedHours: number;
+    approvedHours: number;
+    refusedHours: number;
+    yield: number | null;
+    flaggedDays: number;
+  };
+  operators: { id: string; name: string; handovers: number; days: number; lastDay: string }[];
+  timeline: {
+    day: string;
+    deployments: DeviceDeployment[];
+    shifts: DeviceShift[];
+    flags: { repeated: boolean; sharedDeploy: boolean; operatorMismatch: boolean };
+  }[];
+}
+
+export interface EmptySummary {
+  rangeDays: number;
+  from: string;
+  minHours: number;
+  processedThrough: string | null;
+  footageFrom: string | null;
+  days: { day: string; logged: number; withFootage: number; empty: number; total: number | null; pending: boolean }[];
+  operators: { id: string; name: string; deployments: number; empty: number; rate: number }[];
+  devices: { device: string; emptyDays: number; daysOut: number; lastEmpty: string; operators: string[] }[];
+}
+
+export interface EmptyDay {
+  day: string;
+  pending: boolean;
+  processedThrough: string | null;
+  rows: { id: string; time: string; device: string; operatorId: string; operator: string; lastFootageBefore: string | null }[];
+}
+
+export interface CamerasOut {
+  today: string;
+  processedThrough: string | null;
+  footageFrom: string | null;
+  cameras: { device: string; lastDeployed: string; time: string; operatorId: string; operator: string; lastFootage: string | null; daysOut: number }[];
+  operators: {
+    id: string;
+    name: string;
+    reportsTo: string | null;
+    handovers: number | null;
+    outNow: number | null;
+    outMedianDays: number | null;
+    back: number | null;
+    backMedianDays: number | null;
+    notBack: number | null;
+    lastHeardAt: string | null;
+    outOfTouch: boolean;
+    daysSinceHeard: number | null;
+  }[];
+}
+
+export interface CardDay {
+  day: string;
+  uploaded: number;
+  uploading: number;
+  incomplete: number;
+  mismatch: number;
+  other: number;
+  problemRecordedHours: number;
+  problemApprovedHours: number;
+  ageDays: number;
+}
+
+export interface CardUploads {
+  rangeDays: number;
+  today: string;
+  days: CardDay[];
+  totals: { uploaded: number; uploading: number; stuckUploading: number; incomplete: number; mismatch: number; problemRecordedHours: number };
+}

@@ -8,6 +8,8 @@ import Shifts from './pages/Shifts';
 import Operators from './pages/Operators';
 import OperatorDetail from './pages/OperatorDetail';
 import Users from './pages/Users';
+import Devices from './pages/Devices';
+import Cameras from './pages/Cameras';
 import Logs from './pages/Logs';
 
 // Admin-only pages: others are sent back to the overview.
@@ -52,6 +54,9 @@ export default function App() {
             <Route index element={<Overview />} />
             <Route path="operators" element={<Operators />} />
             <Route path="operators/:id" element={<OperatorDetail />} />
+            <Route path="cameras" element={<Cameras />} />
+            <Route path="devices" element={<Devices />} />
+            <Route path="devices/:serial" element={<Devices />} />
             <Route path="shifts" element={<Shifts />} />
             <Route path="users" element={<AdminOnly><Users /></AdminOnly>} />
             <Route path="users/logs" element={<AdminOnly><Logs /></AdminOnly>} />

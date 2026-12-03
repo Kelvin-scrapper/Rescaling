@@ -6,6 +6,7 @@ const rescaling = require('../utils/rescalingClient');
 const Deployment = require('../models/Deployment');
 const Shift = require('../models/Shift');
 const SyncRun = require('../models/SyncRun');
+const Footage = require('../models/Footage');
 const { daysBack } = require('../utils/dates');
 
 const settings = () => ({
@@ -14,15 +15,37 @@ const settings = () => ({
   shiftOperator: process.env.RESCALING_SHIFT_OPERATOR || '01a1b74f-2194-7351-aac9-d684515bd049',
   deploymentDays: Number(process.env.DEPLOYMENT_DAYS) || 14,
   shiftDays: Number(process.env.SHIFT_DAYS) || 14,
+  // Footage per camera: a bigger download, so refreshed less often.
+  footageDays: Number(process.env.FOOTAGE_DAYS) || 14,
+  footageEveryMinutes: Number(process.env.FOOTAGE_SYNC_MINUTES) || 30,
 });
 
 let running = null;
+let lastFootageSync = 0;
+
+// Every shift (camera footage) over the last `days` days, page by page.
+async function syncFootage(s) {
+  const days = daysBack(s.footageDays);
+  let cursor = null;
+  let saved = 0;
+  for (let page = 0; page < 200; page++) {
+    const data = await rescaling.get('/v1/catalog/shifts', {
+      country: s.country, team: s.team, period: 'all', sort: '-day', limit: 200,
+      first_day: days[days.length - 1], last_day: days[0], ...(cursor ? { cursor } : {}),
+    });
+    saved += await Footage.saveShifts((data.shifts || []).filter((x) => x.id && x.device && x.day));
+    cursor = data.next_cursor;
+    if (!cursor) break;
+  }
+  return saved;
+}
 
 async function runOnce() {
   const s = settings();
   const runId = await SyncRun.start();
   let deploymentRows = 0;
   let shiftRows = 0;
+  let footageRows = null;
   try {
     for (const day of daysBack(s.deploymentDays)) {
       const dep = await rescaling.get('/v1/metrics/deployments', {
@@ -37,7 +60,15 @@ async function runOnce() {
       });
       shiftRows += await Shift.saveDay(day, bd.rows || []);
     }
-    const message = `${deploymentRows} deployment rows, ${shiftRows} operator-shift rows`;
+    // Per-operator camera return figures (cameras awaiting upload etc.): one call.
+    const people = await rescaling.get('/v1/metrics/people', { team: s.team, period: 'all' });
+    const peopleRows = await Footage.saveReturnStats(people.people || []);
+    if (Date.now() - lastFootageSync >= s.footageEveryMinutes * 60 * 1000) {
+      footageRows = await syncFootage(s);
+      lastFootageSync = Date.now();
+    }
+    const message = `${deploymentRows} deployment rows, ${shiftRows} operator-shift rows, ${peopleRows} people` +
+      (footageRows === null ? '' : `, ${footageRows} footage rows`);
     await SyncRun.finish(runId, true, message);
     console.info(`[sync] ok: ${message}`);
     return { ok: true, message };

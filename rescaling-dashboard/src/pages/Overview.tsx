@@ -6,6 +6,7 @@ import { usePage } from '../lib/pageContext';
 import { downloadCsv, fmtNum, fmtPct } from '../lib/utils';
 import KpiCard from '../components/KpiCard';
 import TodayOperators from '../components/TodayOperators';
+import CameraHealthStrip from '../components/CameraHealthStrip';
 import OperatorPanel from '../components/OperatorPanel';
 import { Card } from '../components/ui/card';
 import type { DayRow, DaySummary, ShiftsResponse } from '../types';
@@ -167,6 +168,8 @@ export default function Overview() {
           footer={`${fmtNum(summary?.uniqueDevices)} unique device serials`}
         />
       </section>
+
+      <CameraHealthStrip refreshKey={refreshKey} />
 
       {summary && summary.day === day && (
         <TodayOperators

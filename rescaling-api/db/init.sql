@@ -94,6 +94,41 @@ CREATE TABLE IF NOT EXISTS operator_shifts (
   PRIMARY KEY (day, operator_id)
 );
 
+-- Footage per camera per shift (Rescaling's shift catalogue). Used to tell
+-- whether a deployment produced footage and when a camera last came back.
+-- Kept forever, so history builds up beyond the re-synced window.
+CREATE TABLE IF NOT EXISTS device_shifts (
+  id TEXT PRIMARY KEY,
+  day DATE NOT NULL,
+  device_serial TEXT NOT NULL,
+  operator_name TEXT,
+  card_upload_id TEXT,
+  recorded_hours NUMERIC,
+  approved_hours NUMERIC,
+  refused_hours NUMERIC,
+  synced_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS device_shifts_day_device_idx ON device_shifts (day, device_serial);
+CREATE INDEX IF NOT EXISTS device_shifts_device_idx ON device_shifts (device_serial, day);
+
+-- Rescaling's per-person camera return figures (all time), refreshed every sync.
+CREATE TABLE IF NOT EXISTS operator_return_stats (
+  operator_id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  roles TEXT,
+  reports_to TEXT,
+  handovers INTEGER,
+  out_now INTEGER,            -- cameras awaiting upload right now
+  out_median_days NUMERIC,    -- median days those have been waiting
+  back INTEGER,
+  back_median_days NUMERIC,   -- median days from handover to upload
+  not_back INTEGER,           -- deployments with no later upload
+  unknown_device INTEGER,
+  last_heard_at TIMESTAMPTZ,  -- last contact from their phone
+  out_of_touch BOOLEAN,
+  synced_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- One row per sync run, for the "last synced" indicator and troubleshooting.
 CREATE TABLE IF NOT EXISTS sync_runs (
   id SERIAL PRIMARY KEY,

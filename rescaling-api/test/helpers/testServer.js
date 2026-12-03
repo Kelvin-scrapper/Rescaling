@@ -15,7 +15,7 @@ function stubModule(relPath, exports) {
 
 // What the fake Rescaling API returns. Tests replace `fake.deployments[day]`
 // / `fake.shifts[day]` to simulate what Rescaling has.
-const fake = { deployments: {}, shifts: {}, calls: [] };
+const fake = { deployments: {}, shifts: {}, deviceShifts: {}, footage: [], people: [], calls: [] };
 const fakeRescaling = {
   async get(apiPath, params) {
     fake.calls.push({ apiPath, params });
@@ -24,6 +24,17 @@ const fakeRescaling = {
     }
     if (apiPath === '/v1/catalog/shifts/breakdown') {
       return { rows: fake.shifts[params.day] || [] };
+    }
+    if (apiPath === '/v1/catalog/shifts') {
+      // Device footage lookups search by serial (q); the footage sync asks for a date range.
+      if (params.q) return { shifts: fake.deviceShifts[params.q] || [], next_cursor: null };
+      return { shifts: fake.footage, next_cursor: null };
+    }
+    if (apiPath === '/v1/metrics/people') {
+      return { people: fake.people };
+    }
+    if (apiPath === '/v1/metrics/overview') {
+      return { cards: fake.cards || [] };
     }
     throw new Error(`unexpected path ${apiPath}`);
   },

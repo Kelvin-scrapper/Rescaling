@@ -269,7 +269,9 @@ export default function OperatorDetail() {
                   return (
                     <tr key={r.id} className={dup ? 'bg-crit-soft/70' : r.sharedWith ? 'bg-shared-soft' : ''}>
                       <td className="border-b border-line-soft px-5 py-2 font-mono text-[13px]">{r.time}</td>
-                      <td className="border-b border-line-soft px-3 py-2 font-mono text-[13px] font-semibold">{r.device}</td>
+                      <td className="border-b border-line-soft px-3 py-2 font-mono text-[13px] font-semibold">
+                        <Link to={`/devices/${encodeURIComponent(r.device)}`} className="hover:text-accent hover:underline" title="See this device's full history">{r.device}</Link>
+                      </td>
                       <td className="border-b border-line-soft px-3 py-2 text-[13px]">
                         {dup && <span className="inline-flex items-center gap-1 font-semibold text-crit"><AlertTriangle size={13} aria-hidden="true" /> Duplicate ×{r.sameOperatorCount}</span>}
                         {r.sharedWith && <span className="inline-flex items-center gap-1 font-semibold text-dup"><ArrowLeftRight size={13} aria-hidden="true" /> Also {r.sharedWith.join(', ')}</span>}
@@ -362,7 +364,7 @@ function DeviceRow({ d, cal, selectedDay, onSelectDay }: { d: TrackedDevice; cal
   return (
     <tr className="hover:bg-line-soft/60">
       <td className="border-b border-line-soft px-5 py-2">
-        <span className="font-mono text-[13px] font-semibold">{d.device}</span>
+        <Link to={`/devices/${encodeURIComponent(d.device)}`} className="font-mono text-[13px] font-semibold hover:text-accent hover:underline" title="See this device's full history">{d.device}</Link>
         <span className="ml-2 inline-flex gap-1 align-middle">
           {d.repeated && <AlertTriangle size={13} className="text-crit" aria-label="deployed twice on the same day" />}
           {d.shared && <ArrowLeftRight size={13} className="text-dup" aria-label="also deployed by another operator" />}

@@ -10,6 +10,8 @@ import { Button } from './ui/button';
 const NAV = [
   { to: '/', label: 'Overview', end: true },
   { to: '/operators', label: 'Operators' },
+  { to: '/devices', label: 'Devices' },
+  { to: '/cameras', label: 'Camera health' },
   { to: '/shifts', label: 'Shifts' },
 ];
 

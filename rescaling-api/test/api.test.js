@@ -38,6 +38,20 @@ before(async () => {
       row('d5', 'op-w', 'DEV-9', 14),
     ],
   };
+  // Footage per camera: DEV-1 recorded 5 h today; DEV-9 only 0.05 h (counts as
+  // empty); DEV-2 nothing. DEV-7 recorded yesterday (a day with no deployments).
+  const shift = (id, day, device, hours, operator) => ({ id, day, device, card_upload_id: `c-${id}`, operator,
+    values: { recorded_hours: hours, approved_hours: hours / 2, refused_hours: hours / 2 } });
+  t.fake.footage = [
+    shift('f1', today, 'DEV-1', 5, 'Evaline Gakui'),
+    shift('f2', today, 'DEV-9', 0.05, 'Dennis Simiyu'),
+    shift('f3', yesterday, 'DEV-7', 3, 'Someone'),
+  ];
+  t.fake.people = [
+    { id: 'op-e', name: 'Evaline Gakui', roles: ['operator'], handovers: 40, out_now: 3, out_median_days: 0.2, back: 37, back_median_days: 0.5, not_back: 2, last_heard_at: new Date().toISOString(), out_of_touch: false },
+    { id: 'op-w', name: 'Wycliffe', roles: ['operator'], handovers: 10, out_now: 5, out_median_days: 4, back: 5, back_median_days: 1.5, not_back: 4, last_heard_at: new Date(Date.now() - 5 * 86400000).toISOString(), out_of_touch: true },
+    { id: 'mgr', name: 'A Manager', roles: ['manager', 'operator'], handovers: 999, out_now: 99 },
+  ];
   t.fake.shifts[yesterday] = [
     { key: 'op-e', name: 'Evaline Gakui', values: { cameras: 5, shifts: 4, recorded_hours: 20, approved_hours: 15, waiting_hours: 0, refused_hours: 5, reviewed_hours: 20, yield: 0.75 } },
     { key: 'op-x', name: 'Nobody', values: { shifts: 0, recorded_hours: 0 } }, // empty rows are skipped
@@ -272,6 +286,109 @@ describe('operators', () => {
 
   it('returns 404 for an unknown operator', async () => {
     assert.equal((await t.request('GET', '/operators/nobody', tokens.viewer)).status, 404);
+  });
+});
+
+describe('devices', () => {
+  before(() => {
+    // Rescaling credits DEV-1's footage to a different operator than the one who deployed it.
+    t.fake.deviceShifts['DEV-1'] = [
+      { id: 's1', day: today, device: 'DEV-1', device_model: 'gk7605', device_kind: 'new_mono', operator: 'Lavin Muhavi',
+        values: { recorded_hours: 6.4, approved_hours: 4.7, refused_hours: 1.7, waiting_hours: 0, yield: 0.735 } },
+      { id: 's2', day: today, device: 'DEV-10', operator: 'Someone', values: { recorded_hours: 9 } }, // other serial matching the search
+    ];
+  });
+
+  it('searches serials', async () => {
+    const res = await t.request('GET', '/devices?q=DEV-', tokens.viewer);
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.map((d) => d.device).sort(), ['DEV-1', 'DEV-2', 'DEV-9']);
+    assert.deepEqual(await (await t.request('GET', '/devices?q=DE', tokens.viewer)).body, [], 'needs 3+ characters');
+  });
+
+  it('gives a device\'s whole history: deployments, footage and flags', async () => {
+    const res = await t.request('GET', '/devices/dev-1', tokens.viewer);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.device, 'DEV-1');
+    assert.equal(res.body.model, 'gk7605');
+    assert.equal(res.body.totals.handovers, 2);
+    assert.equal(res.body.totals.daysDeployed, 1);
+    assert.equal(res.body.totals.shifts, 1, 'only exact-serial footage counts');
+    assert.equal(res.body.totals.recordedHours, 6.4);
+    assert.deepEqual(res.body.operators.map((o) => o.name), ['Evaline Gakui']);
+    const day = res.body.timeline[0];
+    assert.equal(day.day, today);
+    assert.equal(day.deployments.length, 2);
+    assert.deepEqual(day.flags, { repeated: true, sharedDeploy: false, operatorMismatch: true });
+  });
+
+  it('flags a device deployed by two operators', async () => {
+    const res = await t.request('GET', '/devices/DEV-9', tokens.viewer);
+    assert.equal(res.body.timeline[0].flags.sharedDeploy, true);
+    assert.equal(res.body.totals.shifts, 0);
+  });
+
+  it('404s for an unknown device and rejects odd input', async () => {
+    assert.equal((await t.request('GET', '/devices/NOPE-123', tokens.viewer)).status, 404);
+    assert.equal((await t.request('GET', '/devices/a%20b', tokens.viewer)).status, 400);
+  });
+});
+
+describe('cameras: empty deployments and overdue cameras', () => {
+  it('counts a deployment as empty when its camera recorded 0.1 h or less that day', async () => {
+    const res = await t.request('GET', '/cameras/empty?days=14', tokens.admin);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.processedThrough, today);
+    const d = res.body.days.find((x) => x.day === today);
+    // d1,d2 (DEV-1) have footage; d3 (DEV-2), d4 and d5 (DEV-9 at 0.05 h) are empty
+    assert.deepEqual({ logged: d.logged, withFootage: d.withFootage, empty: d.empty, pending: d.pending }, { logged: 5, withFootage: 2, empty: 3, pending: false });
+    const ev = res.body.operators.find((o) => o.name === 'Evaline Gakui');
+    assert.deepEqual({ deployments: ev.deployments, empty: ev.empty }, { deployments: 3, empty: 1 });
+    assert.equal(res.body.operators[0].empty >= res.body.operators[1].empty, true, 'most empty first');
+  });
+
+  it('lists one day\'s empty deployments', async () => {
+    const res = await t.request('GET', `/cameras/empty/${today}`, tokens.viewer);
+    assert.equal(res.body.pending, false);
+    assert.deepEqual(res.body.rows.map((r) => r.device).sort(), ['DEV-2', 'DEV-9', 'DEV-9']);
+    const future = await t.request('GET', '/cameras/empty/2999-01-01', tokens.viewer);
+    assert.equal(future.body.pending, true, 'days not yet processed are pending, not empty');
+  });
+
+  it('lists cameras with no footage since their last handover', async () => {
+    const res = await t.request('GET', '/cameras/out', tokens.viewer);
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.cameras.map((c) => c.device).sort(), ['DEV-2', 'DEV-9']);
+    const dev2 = res.body.cameras.find((c) => c.device === 'DEV-2');
+    assert.equal(dev2.operator, 'Evaline Gakui');
+    assert.equal(dev2.daysOut, 0);
+  });
+
+  it('summarises SD-card uploads by state, flagging old ones still uploading', async () => {
+    const team = '01a1b640-dfee-7187-9065-443e5efa243a';
+    t.fake.cards = [
+      { day: today, team, state: 'uploaded', cards: 50, recorded_h: 300, approved_h: 200 },
+      { day: today, team, state: 'uploading', cards: 2, recorded_h: 10, approved_h: 0 },
+      { day: yesterday, team, state: 'uploading', cards: 3, recorded_h: 12, approved_h: 0 },
+      { day: yesterday, team, state: 'incomplete', cards: 4, recorded_h: 8, approved_h: 5 },
+      { day: yesterday, team, state: 'mismatch', cards: 1, recorded_h: 6, approved_h: 3 },
+      { day: yesterday, team: 'other-team', state: 'incomplete', cards: 99 },
+    ];
+    const res = await t.request('GET', '/cameras/cards?days=30', tokens.viewer);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.deepEqual(res.body.totals, { uploaded: 50, uploading: 5, stuckUploading: 3, incomplete: 4, mismatch: 1, problemRecordedHours: 36 });
+    assert.equal(res.body.days[0].day, today);
+    assert.equal(res.body.days[1].ageDays, 1);
+  });
+
+  it('includes Rescaling\'s per-operator figures, operators only', async () => {
+    const res = await t.request('GET', '/cameras/out', tokens.viewer);
+    assert.deepEqual(res.body.operators.map((o) => o.name), ['Wycliffe', 'Evaline Gakui'], 'out of touch first');
+    const w = res.body.operators[0];
+    assert.equal(w.outNow, 5);
+    assert.equal(w.notBack, 4);
+    assert.equal(w.outOfTouch, true);
+    assert.equal(w.daysSinceHeard, 5);
   });
 });
 

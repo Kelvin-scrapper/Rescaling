@@ -108,7 +108,9 @@ export default function OperatorPanel({
                 }
               >
                 <td className="py-2 pr-3 pl-2 font-mono text-[13px]">{r.time}</td>
-                <td className="py-2 pr-3 font-mono text-[13px]">{r.device}</td>
+                <td className="py-2 pr-3 font-mono text-[13px]">
+                  <Link to={`/devices/${encodeURIComponent(r.device)}`} className="hover:text-accent hover:underline" title="See this device's full history">{r.device}</Link>
+                </td>
                 <td className="py-2 text-[13px]">
                   {r.sameOperatorCount > 1 && (
                     <span className="inline-flex items-center gap-1 font-semibold text-crit">
