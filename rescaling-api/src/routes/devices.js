@@ -1,6 +1,6 @@
 const express = require('express');
 const { authenticate } = require('../middleware/auth');
-const { search, show, clips } = require('../controllers/devicesController');
+const { search, show, clips, clipBars } = require('../controllers/devicesController');
 
 const { clipStream } = require('../utils/clipStream');
 
@@ -10,6 +10,7 @@ const router = express.Router();
 router.get('/clip-stream', clipStream);
 
 router.get('/', authenticate, search);
+router.get('/clipbars', authenticate, clipBars);
 router.get('/:serial/clips', authenticate, clips);
 router.get('/:serial', authenticate, show);
 

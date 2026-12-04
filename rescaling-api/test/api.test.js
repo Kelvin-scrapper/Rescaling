@@ -558,6 +558,18 @@ describe('clips: what one mono recorded on one day', () => {
     assert.equal((await t.request('GET', `/devices/DEV-1/clips?day=${today}`)).status, 401);
   });
 
+  it('gives each mono clip bar for a day as outcome runs', async () => {
+    t.fake.clips.f1 = { shifts: [{ id: 'f1', clips: [
+      { order: 1, seconds: 60, outcome: 'approved' }, { order: 2, seconds: 30.4, outcome: 'approved' },
+      { order: 3, seconds: 20, outcome: 'not_worn' }, { order: 4, seconds: 10, outcome: 'approved' },
+    ] }] };
+    const res = await t.request('GET', `/devices/clipbars?day=${today}&serials=dev-1,DEV-2`, tokens.admin);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.deepEqual(res.body.bars['DEV-1'], { clips: 4, runs: [['approved', 90], ['not_worn', 20], ['approved', 10]] });
+    assert.equal(res.body.bars['DEV-2'], undefined, 'no footage, no bar');
+    assert.equal((await t.request('GET', `/devices/clipbars?day=${today}&serials=`, tokens.admin)).status, 400);
+  });
+
   it('only converts clip links it signed itself', async () => {
     const res = await t.request('GET', `/devices/dev-1/clips?day=${today}`, tokens.admin);
     const stream = res.body.shifts[0].clips[0].stream;

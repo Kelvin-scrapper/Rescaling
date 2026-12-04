@@ -5,7 +5,7 @@ import { apiFetch } from '../lib/api';
 import { usePage } from '../lib/pageContext';
 import { cn, downloadCsv, fmtNum, fmtPct, longDay, shortDay } from '../lib/utils';
 import KpiCard from '../components/KpiCard';
-import ClipsViewer, { PlayButton } from '../components/ClipsViewer';
+import ClipsViewer, { MiniClipBar, PlayButton, useClipBars } from '../components/ClipsViewer';
 import { Card } from '../components/ui/card';
 import { Button } from '../components/ui/button';
 import type { LogRow, OperatorHistory, OperatorListItem, TrackedDevice } from '../types';
@@ -61,6 +61,8 @@ export default function OperatorDetail() {
     setLog(null);
     apiFetch<LogRow[]>(`/deployments/log?day=${day}&operator=${encodeURIComponent(id)}`).then(setLog).catch(() => setLog([]));
   }, [id, day, refreshKey]);
+
+  const bars = useClipBars(day, (log ?? []).filter((r) => r.recordedHours).map((r) => r.device));
 
   const deviceByName = useMemo(() => new Map((data?.devices ?? []).map((d) => [d.device, d])), [data]);
 
@@ -254,18 +256,19 @@ export default function OperatorDetail() {
             </p>
           )}
           <div className="overflow-x-auto border-t border-line">
-            <table className="w-full min-w-[860px] border-separate border-spacing-0 text-sm">
+            <table className="w-full min-w-[1040px] border-separate border-spacing-0 text-sm">
               <thead>
                 <tr className="text-[13px] text-muted">
                   <th scope="col" className="w-[90px] border-b border-line bg-line-soft px-5 py-2.5 text-left font-semibold">Time</th>
                   <th scope="col" className="border-b border-line bg-line-soft px-3 py-2.5 text-left font-semibold">Device</th>
                   <th scope="col" className="border-b border-line bg-line-soft px-3 py-2.5 text-left font-semibold">Footage</th>
+                  <th scope="col" className="w-[26%] border-b border-line bg-line-soft px-3 py-2.5 text-left font-semibold">Clips</th>
                   <th scope="col" className="border-b border-line bg-line-soft px-3 py-2.5 text-left font-semibold">Flag</th>
                   <th scope="col" className="border-b border-line bg-line-soft px-5 py-2.5 text-left font-semibold">Other days this device went out</th>
                 </tr>
               </thead>
               <tbody>
-                {!log && <tr><td colSpan={5} className="py-8 text-center text-muted">Loading…</td></tr>}
+                {!log && <tr><td colSpan={6} className="py-8 text-center text-muted">Loading…</td></tr>}
                 {log?.map((r) => {
                   const others = (deviceByName.get(r.device)?.days ?? []).filter((x) => x.day !== day);
                   const dup = r.sameOperatorCount > 1;
@@ -288,6 +291,13 @@ export default function OperatorDetail() {
                           <span className="text-faint" title="No footage stored for this device on this day (Rescaling processes shifts about 2 days late)">No footage yet</span>
                         )}
                       </td>
+                      <td className="border-b border-line-soft px-3 py-2">
+                        {r.recordedHours ? (
+                          <MiniClipBar bar={bars?.[r.device]} loading={bars === null} serial={r.device} onClick={() => setPlaying({ serial: r.device, day })} />
+                        ) : (
+                          <span className="text-xs text-faint">—</span>
+                        )}
+                      </td>
                       <td className="border-b border-line-soft px-3 py-2 text-[13px]">
                         {dup && <span className="inline-flex items-center gap-1 font-semibold text-crit"><AlertTriangle size={13} aria-hidden="true" /> Duplicate ×{r.sameOperatorCount}</span>}
                         {r.sharedWith && <span className="inline-flex items-center gap-1 font-semibold text-dup"><ArrowLeftRight size={13} aria-hidden="true" /> Also {r.sharedWith.join(', ')}</span>}
@@ -307,7 +317,7 @@ export default function OperatorDetail() {
                     </tr>
                   );
                 })}
-                {log && log.length === 0 && <tr><td colSpan={5} className="py-8 text-center text-muted">No handovers stored for this day.</td></tr>}
+                {log && log.length === 0 && <tr><td colSpan={6} className="py-8 text-center text-muted">No handovers stored for this day.</td></tr>}
               </tbody>
             </table>
           </div>

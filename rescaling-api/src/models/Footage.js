@@ -182,4 +182,15 @@ async function operatorDevices(day, operatorName) {
   return rows;
 }
 
-module.exports = { MIN_HOURS, operatorDevices, saveShifts, saveReturnStats, coverage, emptyDeployments, emptyOnDay, overdueCameras, returnStats };
+// The stored shift ids of some devices on one day (for their clip bars).
+async function shiftIds(day, serials) {
+  const { rows } = await pool.query(
+    `SELECT id, device_serial AS device FROM device_shifts
+     WHERE day = $1 AND device_serial = ANY($2::text[]) AND recorded_hours > 0
+     ORDER BY device_serial, id`,
+    [day, serials]
+  );
+  return rows;
+}
+
+module.exports = { MIN_HOURS, operatorDevices, shiftIds, saveShifts, saveReturnStats, coverage, emptyDeployments, emptyOnDay, overdueCameras, returnStats };

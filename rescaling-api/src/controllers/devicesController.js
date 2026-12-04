@@ -1,4 +1,5 @@
 const Device = require('../models/Device');
+const Footage = require('../models/Footage');
 const rescaling = require('../utils/rescalingClient');
 const { isDay } = require('../utils/dates');
 const { streamPath } = require('../utils/clipStream');
@@ -195,4 +196,66 @@ async function clips(req, res) {
   });
 }
 
-module.exports = { search, show, clips };
+// Clip outcomes per shift, run-length encoded: [[outcome, seconds], ...].
+// A processed day doesn't change, so results are kept for 15 minutes.
+const barCache = new Map();
+const BAR_TTL_MS = 15 * 60 * 1000;
+
+async function shiftBar(shiftId) {
+  const hit = barCache.get(shiftId);
+  if (hit && Date.now() - hit.at < BAR_TTL_MS) return hit.bar;
+  const data = await rescaling.get('/v1/catalog/clips', { shift: shiftId });
+  const detail = (data.shifts || []).find((x) => x.id === shiftId) || { clips: [] };
+  const runs = [];
+  let count = 0;
+  for (const c of [...(detail.clips || [])].sort((a, b) => a.order - b.order)) {
+    count += 1;
+    const outcome = c.outcome || 'waiting';
+    const secs = Math.round(c.seconds || 0);
+    const last = runs[runs.length - 1];
+    if (last && last[0] === outcome) last[1] += secs;
+    else runs.push([outcome, secs]);
+  }
+  const bar = { clips: count, runs };
+  if (barCache.size > 3000) barCache.clear();
+  barCache.set(shiftId, { at: Date.now(), bar });
+  return bar;
+}
+
+// Runs `fn` over `items`, at most `limit` at a time.
+async function mapLimit(items, limit, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
+// GET /devices/clipbars?day=YYYY-MM-DD&serials=A,B,C — each mono's clip bar
+// for that day (outcome runs), for the small bars on mono rows.
+async function clipBars(req, res) {
+  if (!isDay(req.query.day)) return res.status(400).json({ error: 'day must be YYYY-MM-DD' });
+  const serials = [...new Set(String(req.query.serials || '').split(',').map((x) => x.trim().toUpperCase()).filter(Boolean))];
+  if (!serials.length || serials.length > 80 || !serials.every((x) => SERIAL.test(x))) {
+    return res.status(400).json({ error: 'serials must be 1–80 device serials, comma-separated' });
+  }
+  const rows = await Footage.shiftIds(req.query.day, serials);
+  const bars = await mapLimit(rows, 6, (r) => shiftBar(r.id).catch(() => null));
+  const out = {};
+  rows.forEach((r, i) => {
+    const b = bars[i];
+    if (!b) return;
+    const cur = out[r.device] || { clips: 0, runs: [] };
+    cur.clips += b.clips;
+    cur.runs.push(...b.runs);
+    out[r.device] = cur;
+  });
+  res.json({ day: req.query.day, bars: out });
+}
+
+module.exports = { search, show, clips, clipBars };

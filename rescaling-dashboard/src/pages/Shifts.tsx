@@ -5,7 +5,7 @@ import { apiFetch } from '../lib/api';
 import { usePage } from '../lib/pageContext';
 import { cn, downloadCsv, fmtNum, fmtPct, longDay } from '../lib/utils';
 import KpiCard from '../components/KpiCard';
-import ClipsViewer, { PlayButton } from '../components/ClipsViewer';
+import ClipsViewer, { MiniClipBar, PlayButton, useClipBars } from '../components/ClipsViewer';
 import { Card } from '../components/ui/card';
 import type { OperatorMono, ShiftsResponse } from '../types';
 
@@ -282,6 +282,7 @@ function OperatorMonos({ day, operator, onPlay }: { day: string; operator: strin
       .then((r) => setMonos(r.devices))
       .catch((e: Error) => setError(e.message));
   }, [day, operator]);
+  const bars = useClipBars(day, (monos ?? []).filter((m) => m.recordedHours).map((m) => m.device));
 
   if (error) return <p className="text-[13px] text-crit">{error}</p>;
   if (!monos) return <p className="text-[13px] text-muted">Loading monos…</p>;
@@ -298,7 +299,10 @@ function OperatorMonos({ day, operator, onPlay }: { day: string; operator: strin
           <th className="px-3 py-1.5 text-right font-semibold">Approved</th>
           <th className="px-3 py-1.5 text-right font-semibold">Refused</th>
           <th className="px-3 py-1.5 text-right font-semibold">Yield</th>
-          <th className="py-1.5 pl-3 text-right font-semibold">Clips</th>
+          <th className="w-[34%] px-3 py-1.5 text-left font-semibold">
+            Clips <span className="font-normal">(<span className="text-good">approved</span> · <span className="text-dup">not worn</span> · <span className="text-crit">bad video</span>)</span>
+          </th>
+          <th className="py-1.5 pl-3"><span className="sr-only">Play</span></th>
         </tr>
       </thead>
       <tbody>
@@ -314,6 +318,9 @@ function OperatorMonos({ day, operator, onPlay }: { day: string; operator: strin
               <td className="px-3 py-1.5 text-right font-mono text-good">{fmtNum(m.approvedHours, 1)} h</td>
               <td className="px-3 py-1.5 text-right font-mono text-crit">{fmtNum(m.refusedHours, 1)} h</td>
               <td className={cn('px-3 py-1.5 text-right font-mono font-semibold', y !== null && y < 0.5 && 'text-crit')}>{fmtPct(y)}</td>
+              <td className="px-3 py-1.5">
+                <MiniClipBar bar={bars?.[m.device]} loading={bars === null} serial={m.device} onClick={() => onPlay(m.device)} />
+              </td>
               <td className="py-1.5 pl-3 text-right">
                 <PlayButton disabled={!m.recordedHours} onClick={() => onPlay(m.device)} />
               </td>

@@ -411,3 +411,54 @@ export function PlayButton({ onClick, disabled }: { onClick: () => void; disable
     </button>
   );
 }
+
+// ---------- Small clip bars on mono rows ----------
+export interface ClipBarData {
+  clips: number;
+  runs: [string, number][]; // [outcome, seconds], in recording order
+}
+
+// Clip bars for these monos on one day, loaded after the table shows.
+// null while loading; a mono without footage has no entry.
+export function useClipBars(day: string | null, serials: string[]) {
+  const [bars, setBars] = useState<Record<string, ClipBarData> | null>(null);
+  const key = [...new Set(serials)].sort().join(',');
+  useEffect(() => {
+    if (!day || !key) { setBars({}); return; }
+    let live = true;
+    setBars(null);
+    apiFetch<{ bars: Record<string, ClipBarData> }>(`/devices/clipbars?day=${day}&serials=${encodeURIComponent(key)}`)
+      .then((r) => live && setBars(r.bars))
+      .catch(() => live && setBars({}));
+    return () => { live = false; };
+  }, [day, key]);
+  return bars;
+}
+
+// A mono's clips at a glance: green approved, amber not worn, red bad video.
+// Clicking it opens the player.
+export function MiniClipBar({ bar, loading, onClick, serial }: { bar?: ClipBarData; loading: boolean; onClick: () => void; serial: string }) {
+  if (!bar) {
+    return loading
+      ? <span className="block h-3 w-full animate-pulse rounded-sm bg-line-soft" aria-label="Loading clips" />
+      : <span className="text-xs text-faint">—</span>;
+  }
+  const total = bar.runs.reduce((s, r) => s + r[1], 0) || 1;
+  const pct = (k: string) => Math.round((bar.runs.filter((r) => r[0] === k).reduce((s, r) => s + r[1], 0) / total) * 100);
+  return (
+    <span className="flex items-center gap-2">
+      <button
+        type="button"
+        onClick={(e) => { e.stopPropagation(); onClick(); }}
+        title={`${bar.clips} clips · ${pct('approved')}% approved · ${pct('not_worn')}% not worn · ${pct('bad_video')}% bad video — click to play`}
+        aria-label={`Play clips for ${serial}`}
+        className="flex h-3 min-w-[120px] flex-1 gap-px overflow-hidden rounded-sm bg-line-soft hover:ring-2 hover:ring-accent/40"
+      >
+        {bar.runs.map(([k, s], i) => (
+          <span key={i} className={cn('h-full min-w-px', outcomeOf(k).bar)} style={{ flexGrow: s, flexBasis: 0 }} />
+        ))}
+      </button>
+      <span className="w-8 text-right font-mono text-[11px] text-muted">{bar.clips}</span>
+    </span>
+  );
+}
