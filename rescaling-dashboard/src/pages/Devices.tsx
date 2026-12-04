@@ -6,6 +6,7 @@ import { usePage } from '../lib/pageContext';
 import { cn, downloadCsv, fmtNum, fmtPct, longDay } from '../lib/utils';
 import KpiCard from '../components/KpiCard';
 import DeviceSearch from '../components/DeviceSearch';
+import ClipsViewer, { PlayButton } from '../components/ClipsViewer';
 import { Card } from '../components/ui/card';
 import type { DeviceHistory } from '../types';
 
@@ -40,6 +41,7 @@ function DeviceDetail({ serial }: { serial: string }) {
   const { refreshKey, registerExport } = usePage();
   const [data, setData] = useState<DeviceHistory | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [playing, setPlaying] = useState<string | null>(null);
 
   useEffect(() => {
     setData(null);
@@ -202,12 +204,15 @@ function DeviceDetail({ serial }: { serial: string }) {
                     </td>
                     <td className="border-b border-line-soft px-3 py-2.5 align-top text-[13px]">
                       {row.shifts.length ? (
-                        row.shifts.map((s) => (
-                          <div key={s.id}>
-                            <span className="font-semibold">{s.operator ?? 'Unknown operator'}</span>
-                            {s.manager && <span className="text-muted"> · {s.manager}</span>}
-                          </div>
-                        ))
+                        <div className="flex flex-col items-start gap-1.5">
+                          {row.shifts.map((s) => (
+                            <div key={s.id}>
+                              <span className="font-semibold">{s.operator ?? 'Unknown operator'}</span>
+                              {s.manager && <span className="text-muted"> · {s.manager}</span>}
+                            </div>
+                          ))}
+                          <PlayButton onClick={() => setPlaying(row.day)} />
+                        </div>
                       ) : (
                         <span className="text-muted">Not processed yet</span>
                       )}
@@ -249,6 +254,7 @@ function DeviceDetail({ serial }: { serial: string }) {
           Footage comes live from Rescaling, which processes shifts about 2 days late. Deployments come from the stored log, which starts on the first sync.
         </p>
       </Card>
+      {playing && <ClipsViewer serial={data.device} day={playing} onClose={() => setPlaying(null)} />}
     </div>
   );
 }

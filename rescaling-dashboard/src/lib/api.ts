@@ -2,7 +2,7 @@
 // token and unwraps `{ error }` JSON bodies into an ApiError.
 import { getToken, clearToken } from './token';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '';
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '';
 
 export class ApiError extends Error {
   // 0 means no response at all (offline, DNS failure, server down).

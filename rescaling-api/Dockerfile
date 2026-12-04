@@ -2,6 +2,9 @@ FROM node:22-bookworm-slim
 
 WORKDIR /app
 
+# ffmpeg converts H.265 clips to H.264 on the fly for browsers that can't play them.
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 

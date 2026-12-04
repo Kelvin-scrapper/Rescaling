@@ -3,8 +3,9 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { AlertTriangle, ArrowLeft, ArrowLeftRight, Download, Search } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { usePage } from '../lib/pageContext';
-import { cn, downloadCsv, fmtNum, longDay, shortDay } from '../lib/utils';
+import { cn, downloadCsv, fmtNum, fmtPct, longDay, shortDay } from '../lib/utils';
 import KpiCard from '../components/KpiCard';
+import ClipsViewer, { PlayButton } from '../components/ClipsViewer';
 import { Card } from '../components/ui/card';
 import { Button } from '../components/ui/button';
 import type { LogRow, OperatorHistory, OperatorListItem, TrackedDevice } from '../types';
@@ -35,6 +36,7 @@ export default function OperatorDetail() {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<DeviceFilter>('all');
+  const [playing, setPlaying] = useState<{ serial: string; day: string } | null>(null);
 
   const setParam = (key: string, value: string) =>
     setParams((p) => { p.set(key, value); return p; }, { replace: true });
@@ -236,8 +238,8 @@ export default function OperatorDetail() {
               <Button
                 className="h-9 px-3"
                 onClick={() =>
-                  downloadCsv(`${data.operator.name}-${day}.csv`, ['Time', 'Device', 'Flag', 'Other days out'], log.map((r) => [
-                    r.time, r.device, rowFlag(r),
+                  downloadCsv(`${data.operator.name}-${day}.csv`, ['Time', 'Device', 'Recorded h', 'Approved h', 'Flag', 'Other days out'], log.map((r) => [
+                    r.time, r.device, r.recordedHours, r.approvedHours, rowFlag(r),
                     (deviceByName.get(r.device)?.days ?? []).filter((x) => x.day !== day).map((x) => x.day).join(' '),
                   ]))
                 }
@@ -252,17 +254,18 @@ export default function OperatorDetail() {
             </p>
           )}
           <div className="overflow-x-auto border-t border-line">
-            <table className="w-full min-w-[680px] border-separate border-spacing-0 text-sm">
+            <table className="w-full min-w-[860px] border-separate border-spacing-0 text-sm">
               <thead>
                 <tr className="text-[13px] text-muted">
                   <th scope="col" className="w-[90px] border-b border-line bg-line-soft px-5 py-2.5 text-left font-semibold">Time</th>
                   <th scope="col" className="border-b border-line bg-line-soft px-3 py-2.5 text-left font-semibold">Device</th>
+                  <th scope="col" className="border-b border-line bg-line-soft px-3 py-2.5 text-left font-semibold">Footage</th>
                   <th scope="col" className="border-b border-line bg-line-soft px-3 py-2.5 text-left font-semibold">Flag</th>
                   <th scope="col" className="border-b border-line bg-line-soft px-5 py-2.5 text-left font-semibold">Other days this device went out</th>
                 </tr>
               </thead>
               <tbody>
-                {!log && <tr><td colSpan={4} className="py-8 text-center text-muted">Loading…</td></tr>}
+                {!log && <tr><td colSpan={5} className="py-8 text-center text-muted">Loading…</td></tr>}
                 {log?.map((r) => {
                   const others = (deviceByName.get(r.device)?.days ?? []).filter((x) => x.day !== day);
                   const dup = r.sameOperatorCount > 1;
@@ -271,6 +274,19 @@ export default function OperatorDetail() {
                       <td className="border-b border-line-soft px-5 py-2 font-mono text-[13px]">{r.time}</td>
                       <td className="border-b border-line-soft px-3 py-2 font-mono text-[13px] font-semibold">
                         <Link to={`/devices/${encodeURIComponent(r.device)}`} className="hover:text-accent hover:underline" title="See this device's full history">{r.device}</Link>
+                      </td>
+                      <td className="border-b border-line-soft px-3 py-2 text-[13px] whitespace-nowrap">
+                        {r.recordedHours ? (
+                          <span className="inline-flex items-center gap-2">
+                            <span className="font-mono">
+                              <b>{fmtNum(r.recordedHours, 1)} h</b>
+                              <span className="text-muted"> · {fmtPct(r.approvedHours !== null ? r.approvedHours / r.recordedHours : null)}</span>
+                            </span>
+                            <PlayButton onClick={() => setPlaying({ serial: r.device, day })} />
+                          </span>
+                        ) : (
+                          <span className="text-faint" title="No footage stored for this device on this day (Rescaling processes shifts about 2 days late)">No footage yet</span>
+                        )}
                       </td>
                       <td className="border-b border-line-soft px-3 py-2 text-[13px]">
                         {dup && <span className="inline-flex items-center gap-1 font-semibold text-crit"><AlertTriangle size={13} aria-hidden="true" /> Duplicate ×{r.sameOperatorCount}</span>}
@@ -291,12 +307,14 @@ export default function OperatorDetail() {
                     </tr>
                   );
                 })}
-                {log && log.length === 0 && <tr><td colSpan={4} className="py-8 text-center text-muted">No handovers stored for this day.</td></tr>}
+                {log && log.length === 0 && <tr><td colSpan={5} className="py-8 text-center text-muted">No handovers stored for this day.</td></tr>}
               </tbody>
             </table>
           </div>
         </Card>
       )}
+
+      {playing && <ClipsViewer serial={playing.serial} day={playing.day} onClose={() => setPlaying(null)} />}
 
       {/* Device tracker */}
       <Card className="overflow-hidden">

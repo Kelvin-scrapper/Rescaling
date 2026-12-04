@@ -186,8 +186,14 @@ async function dayLog(day, operatorId = null) {
             COUNT(*) OVER (PARTITION BY d.operator_id, d.device_serial)::int AS "sameOperatorCount",
             (SELECT array_agg(DISTINCT o2.name) FROM deployments d2 JOIN operators o2 ON o2.id = d2.operator_id
               WHERE d2.day = d.day AND d2.device_serial = d.device_serial AND d2.operator_id <> d.operator_id
-            ) AS "sharedWith"
+            ) AS "sharedWith",
+            fs.recorded AS "recordedHours", fs.approved AS "approvedHours"
      FROM deployments d JOIN operators o ON o.id = d.operator_id
+     LEFT JOIN LATERAL (
+       SELECT ROUND(SUM(s.recorded_hours), 2) AS recorded, ROUND(SUM(s.approved_hours), 2) AS approved
+       FROM device_shifts s WHERE s.day = d.day AND s.device_serial = d.device_serial
+       HAVING COUNT(*) > 0
+     ) fs ON true
      WHERE d.day = $1 AND ($2::text IS NULL OR d.operator_id = $2)
      ORDER BY d.handed_over_at DESC`,
     [day, operatorId]

@@ -72,6 +72,9 @@ export interface LogRow {
   operator: string;
   sameOperatorCount: number;
   sharedWith: string[] | null;
+  // Footage the device recorded that day (null: none stored yet).
+  recordedHours: number | null;
+  approvedHours: number | null;
 }
 
 export interface ShiftOperator {
@@ -285,4 +288,48 @@ export interface CardUploads {
   today: string;
   days: CardDay[];
   totals: { uploaded: number; uploading: number; stuckUploading: number; incomplete: number; mismatch: number; problemRecordedHours: number };
+}
+
+// ---------- Clips (one mono, one day) ----------
+export type ClipOutcome = 'approved' | 'not_worn' | 'bad_video' | 'waiting';
+
+export interface Clip {
+  id: string;
+  order: number;
+  seconds: number;
+  outcome: ClipOutcome | string;
+  reason: string | null;
+  refusal: string | null;
+  capturedAt: string | null;
+  video: string | null;
+  stream: string | null; // H.264 conversion via our API
+  still: string | null;
+}
+
+export interface ClipShift {
+  id: string;
+  operator: string | null;
+  manager: string | null;
+  recordedHours: number | null;
+  approvedHours: number | null;
+  refusedHours: number | null;
+  waitingHours: number | null;
+  yield: number | null;
+  clips: Clip[];
+  rejections: { outcome: string; reason: string | null; refusal: string | null; clips: number; hours: number }[];
+}
+
+export interface DeviceClips {
+  device: string;
+  day: string;
+  outcomes: { key: string; label: string }[];
+  shifts: ClipShift[];
+}
+
+export interface OperatorMono {
+  device: string;
+  shifts: number;
+  recordedHours: number | null;
+  approvedHours: number | null;
+  refusedHours: number | null;
 }

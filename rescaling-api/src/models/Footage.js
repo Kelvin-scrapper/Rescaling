@@ -166,4 +166,20 @@ async function returnStats() {
   return rows;
 }
 
-module.exports = { MIN_HOURS, saveShifts, saveReturnStats, coverage, emptyDeployments, emptyOnDay, overdueCameras, returnStats };
+// The monos one operator's footage came from on one day (stored shifts).
+async function operatorDevices(day, operatorName) {
+  const { rows } = await pool.query(
+    `SELECT device_serial AS device, COUNT(*)::int AS shifts,
+            ROUND(SUM(recorded_hours), 2) AS "recordedHours",
+            ROUND(SUM(approved_hours), 2) AS "approvedHours",
+            ROUND(SUM(refused_hours), 2) AS "refusedHours"
+     FROM device_shifts
+     WHERE day = $1 AND lower(operator_name) = lower($2)
+     GROUP BY device_serial
+     ORDER BY SUM(recorded_hours) DESC NULLS LAST, device_serial`,
+    [day, operatorName]
+  );
+  return rows;
+}
+
+module.exports = { MIN_HOURS, operatorDevices, saveShifts, saveReturnStats, coverage, emptyDeployments, emptyOnDay, overdueCameras, returnStats };

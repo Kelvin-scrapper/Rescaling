@@ -1,5 +1,7 @@
 const Device = require('../models/Device');
 const rescaling = require('../utils/rescalingClient');
+const { isDay } = require('../utils/dates');
+const { streamPath } = require('../utils/clipStream');
 
 const SERIAL = /^[A-Za-z0-9_-]{3,40}$/;
 
@@ -127,4 +129,70 @@ async function show(req, res) {
   });
 }
 
-module.exports = { search, show };
+const signedUrl = (link) => (link && link.link === 'signed' && link.url ? link.url : null);
+
+// GET /devices/:serial/clips?day=YYYY-MM-DD — every clip the mono recorded
+// that day (live from Rescaling), with its review outcome and playable video.
+// Rescaling's video links are signed and expire within the hour, so the
+// dashboard asks again when one stops working.
+async function clips(req, res) {
+  const serial = String(req.params.serial || '').trim().toUpperCase();
+  if (!SERIAL.test(serial)) return res.status(400).json({ error: 'Not a valid device serial' });
+  if (!isDay(req.query.day)) return res.status(400).json({ error: 'day must be YYYY-MM-DD' });
+  const day = req.query.day;
+
+  const found = await rescaling.get('/v1/catalog/shifts', {
+    ...scope(), q: serial, first_day: day, last_day: day, sort: 'day', limit: 50,
+  });
+  const shifts = (found.shifts || []).filter(
+    (s) => String(s.device).toUpperCase() === serial && s.day === day
+  );
+
+  let outcomes = null;
+  const out = [];
+  for (const s of shifts) {
+    const data = await rescaling.get('/v1/catalog/clips', { shift: s.id, video: 'true' });
+    outcomes = outcomes || data.outcomes || null;
+    const detail = (data.shifts || []).find((x) => x.id === s.id) || { clips: [], rejections: [] };
+    const list = (detail.clips || [])
+      .map((c) => ({
+        id: c.id,
+        order: c.order,
+        seconds: c.seconds ?? 0,
+        outcome: c.outcome || 'waiting',
+        reason: c.reason || null,
+        refusal: c.refusal || null,
+        capturedAt: c.captured_at || null,
+        video: signedUrl(c.playback?.video?.video),
+        // Same clip converted to H.264 by this API, for browsers that can't play H.265.
+        stream: streamPath(signedUrl(c.playback?.video?.video)),
+        still: signedUrl(c.stills?.first_frame),
+      }))
+      .sort((a, b) => a.order - b.order);
+    out.push({
+      id: s.id,
+      operator: s.operator || null,
+      manager: s.declared_manager_name || null,
+      recordedHours: s.values?.recorded_hours ?? null,
+      approvedHours: s.values?.approved_hours ?? null,
+      refusedHours: s.values?.refused_hours ?? null,
+      waitingHours: s.values?.waiting_hours ?? null,
+      yield: s.values?.yield ?? null,
+      clips: list,
+      rejections: (detail.rejections || []).map((r) => ({
+        outcome: r.outcome, reason: r.reason || null, refusal: r.refusal || null, clips: r.clips ?? 0, hours: r.hours ?? 0,
+      })),
+    });
+  }
+  res.json({
+    device: serial,
+    day,
+    outcomes: outcomes || [
+      { key: 'approved', label: 'Approved' }, { key: 'not_worn', label: 'Not worn' },
+      { key: 'bad_video', label: 'Bad video' }, { key: 'waiting', label: 'Waiting' },
+    ],
+    shifts: out,
+  });
+}
+
+module.exports = { search, show, clips };

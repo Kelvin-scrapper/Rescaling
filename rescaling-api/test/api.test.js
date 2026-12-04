@@ -496,3 +496,78 @@ describe('logout', () => {
     assert.equal(res.body.error, 'Token has been revoked');
   });
 });
+
+describe('clips: what one mono recorded on one day', () => {
+  before(() => {
+    const signed = (url) => ({ link: 'signed', url });
+    t.fake.clips.s1 = {
+      outcomes: [{ key: 'approved', label: 'Approved' }, { key: 'not_worn', label: 'Not worn' }],
+      shifts: [{
+        id: 's1',
+        clips: [
+          { id: 'c2', order: 2, seconds: 30, outcome: 'not_worn', reason: 'imu_propped_static', refusal: 'not_worn', captured_at: '2026-12-02T05:00:00Z',
+            playback: { video: { video: { link: 'not_asked' } } }, stills: { first_frame: signed('https://x/still2.jpg') } },
+          { id: 'c1', order: 1, seconds: 60, outcome: 'approved', captured_at: '2026-12-02T04:00:00Z',
+            playback: { video: { video: signed('https://assets.rescaling.ai/v1/abc?Expires=4102444800&KeyName=media&Signature=x') } }, stills: {} },
+        ],
+        rejections: [{ outcome: 'not_worn', reason: 'imu_propped_static', refusal: 'not_worn', clips: 1, hours: 0.01 }],
+      }],
+    };
+  });
+
+  it('lists the clips in order with outcome, reason and video link', async () => {
+    const res = await t.request('GET', `/devices/dev-1/clips?day=${today}`, tokens.admin);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.shifts.length, 1, 'only the exact serial on that day');
+    const s = res.body.shifts[0];
+    assert.equal(s.operator, 'Lavin Muhavi');
+    assert.deepEqual(s.clips.map((c) => c.id), ['c1', 'c2']);
+    assert.match(s.clips[0].video, /^https:\/\/assets\.rescaling\.ai\/v1\/abc/);
+    assert.match(s.clips[0].stream, /^\/devices\/clip-stream\?u=.+&s=/);
+    assert.equal(s.clips[1].video, null, 'unsigned links are left out');
+    assert.equal(s.clips[1].still, 'https://x/still2.jpg');
+    assert.equal(s.clips[1].reason, 'imu_propped_static');
+    assert.equal(s.rejections[0].clips, 1);
+    const call = t.fake.calls.filter((c) => c.apiPath === '/v1/catalog/clips').pop();
+    assert.deepEqual(call.params, { shift: 's1', video: 'true' });
+  });
+
+  it('rejects a bad day and returns no shifts for a day without footage', async () => {
+    assert.equal((await t.request('GET', '/devices/DEV-1/clips?day=yesterday', tokens.admin)).status, 400);
+    const res = await t.request('GET', '/devices/DEV-1/clips?day=2001-01-01', tokens.admin);
+    assert.deepEqual(res.body.shifts, []);
+  });
+
+  it('lists the monos an operator recorded on that day', async () => {
+    const res = await t.request('GET', `/shifts/devices?day=${today}&operator=evaline%20gakui`, tokens.admin);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.deepEqual(res.body.devices.map((d) => [d.device, d.recordedHours]), [['DEV-1', 5]]);
+    assert.equal((await t.request('GET', `/shifts/devices?day=${today}`, tokens.admin)).status, 400);
+  });
+
+  it('adds each device\'s footage hours to the day log', async () => {
+    const res = await t.request('GET', `/deployments/log?day=${today}`, tokens.admin);
+    const dev1 = res.body.find((r) => r.device === 'DEV-1');
+    const dev2 = res.body.find((r) => r.device === 'DEV-2');
+    assert.equal(dev1.recordedHours, 5);
+    assert.equal(dev1.approvedHours, 2.5);
+    assert.equal(dev2.recordedHours, null);
+  });
+
+  it('needs a login', async () => {
+    assert.equal((await t.request('GET', `/devices/DEV-1/clips?day=${today}`)).status, 401);
+  });
+
+  it('only converts clip links it signed itself', async () => {
+    const res = await t.request('GET', `/devices/dev-1/clips?day=${today}`, tokens.admin);
+    const stream = res.body.shifts[0].clips[0].stream;
+    const u = new URL(stream, 'http://x').searchParams.get('u');
+    assert.equal((await t.request('GET', `/devices/clip-stream?u=${encodeURIComponent(u)}&s=forged`)).status, 403);
+    assert.equal((await t.request('GET', `/devices/clip-stream?u=${encodeURIComponent('https://evil.example/x.mp4')}&s=x`)).status, 400);
+    // Signed link, but no ffmpeg here: a clear error instead of a hang.
+    process.env.FFMPEG_PATH = 'definitely-not-ffmpeg-xyz';
+    const conv = await t.request('GET', stream);
+    delete process.env.FFMPEG_PATH;
+    assert.equal(conv.status, 501, JSON.stringify(conv.body));
+  });
+});
