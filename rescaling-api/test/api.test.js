@@ -19,7 +19,7 @@ const ops = [
 ];
 const row = (id, op, dev, minute) => ({
   id, day: today, operator_id: op, device_serial: dev,
-  handed_over_at: `${today}T09:${String(minute).padStart(2, '0')}:00Z`, time: `12:${minute}`, business_name: null,
+  deployed_at: `${today}T09:${String(minute).padStart(2, '0')}:00Z`, time: `12:${minute}`, business_name: null,
 });
 
 before(async () => {
@@ -163,6 +163,22 @@ describe('sync', () => {
     const { rows } = await t.db.query('SELECT COUNT(*)::int AS n FROM deployments');
     assert.equal(rows[0].n, 5);
     t.fake.deployments[today] = day;
+  });
+
+  it('saves the deployed_at Rescaling sends, and rebuilds missing ones from the local time', async () => {
+    let { rows } = await t.db.query(`SELECT handed_over_at FROM deployments WHERE id = 'd4'`);
+    assert.equal(new Date(rows[0].handed_over_at).toISOString(), `${today}T09:13:00.000Z`);
+    // A row stored before the fix: no timestamp. The startup repair in init.sql fills it.
+    await t.db.query(`UPDATE deployments SET handed_over_at = NULL, local_time = '07:05' WHERE id = 'd1'`);
+    const sql = require('fs').readFileSync(require('path').join(__dirname, '../db/init.sql'), 'utf8');
+    await t.db.exec(sql.slice(sql.indexOf('-- deployed_at fix')));
+    ({ rows } = await t.db.query(`SELECT handed_over_at FROM deployments WHERE id = 'd1'`));
+    assert.equal(new Date(rows[0].handed_over_at).toISOString(), `${today}T04:05:00.000Z`, '07:05 Nairobi = 04:05 UTC');
+    // The next sync puts back Rescaling's exact time for rows it still lists.
+    await t.request('POST', '/sync', tokens.admin);
+    ({ rows } = await t.db.query(`SELECT handed_over_at, local_time FROM deployments WHERE id = 'd1'`));
+    assert.equal(new Date(rows[0].handed_over_at).toISOString(), `${today}T09:10:00.000Z`);
+    await t.db.query(`UPDATE deployments SET local_time = '12:10' WHERE id = 'd1'`);
   });
 
   it('records a failed run', async () => {

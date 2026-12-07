@@ -137,3 +137,10 @@ CREATE TABLE IF NOT EXISTS sync_runs (
   ok BOOLEAN,
   message TEXT
 );
+
+-- deployed_at fix: handovers saved before the dashboard read Rescaling's
+-- deployed_at have no timestamp. Rebuild it (to the minute) from the day and
+-- local Nairobi time; the next sync fills exact times for rows Rescaling still lists.
+UPDATE deployments
+SET handed_over_at = ((day::text || ' ' || local_time)::timestamp AT TIME ZONE 'Africa/Nairobi')
+WHERE handed_over_at IS NULL AND local_time ~ '^[0-9]{1,2}:[0-9]{2}$';

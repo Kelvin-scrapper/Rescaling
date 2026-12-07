@@ -25,7 +25,7 @@ async function dayRows(day) {
             to_char(d.handed_over_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS handed_over_at
      FROM deployments d JOIN operators o ON o.id = d.operator_id
      WHERE d.day = $1
-     ORDER BY d.handed_over_at DESC`,
+     ORDER BY d.handed_over_at DESC NULLS LAST, d.local_time DESC`,
     [day]
   );
   return rows;

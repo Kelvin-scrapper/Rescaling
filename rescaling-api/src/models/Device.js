@@ -22,7 +22,7 @@ async function deployments(serial) {
             d.operator_id AS "operatorId", o.name AS operator, d.business_name AS "businessName"
      FROM deployments d JOIN operators o ON o.id = d.operator_id
      WHERE upper(d.device_serial) = upper($1)
-     ORDER BY d.handed_over_at DESC`,
+     ORDER BY d.day DESC, d.handed_over_at DESC NULLS LAST, d.local_time DESC`,
     [serial]
   );
   return rows;

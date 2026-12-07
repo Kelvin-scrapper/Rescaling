@@ -26,13 +26,14 @@ async function saveDay(day, { operators = [], deployments = [], total = 0, trunc
       await client.query(
         `INSERT INTO deployments (id, day, operator_id, device_serial, handed_over_at, local_time, business_name)
          SELECT * FROM unnest($1::text[], $2::date[], $3::text[], $4::text[], $5::timestamptz[], $6::text[], $7::text[])
-         ON CONFLICT (id) DO NOTHING`,
+         ON CONFLICT (id) DO UPDATE SET handed_over_at = COALESCE(EXCLUDED.handed_over_at, deployments.handed_over_at)`,
         [
           deployments.map((x) => x.id),
           deployments.map((x) => x.day || day),
           deployments.map((x) => x.operator_id),
           deployments.map((x) => x.device_serial ?? null),
-          deployments.map((x) => x.handed_over_at ?? null),
+          // Rescaling calls the handover timestamp deployed_at.
+          deployments.map((x) => x.deployed_at ?? x.handed_over_at ?? null),
           deployments.map((x) => x.time ?? null),
           deployments.map((x) => x.business_name || null),
         ]
@@ -195,7 +196,7 @@ async function dayLog(day, operatorId = null) {
        HAVING COUNT(*) > 0
      ) fs ON true
      WHERE d.day = $1 AND ($2::text IS NULL OR d.operator_id = $2)
-     ORDER BY d.handed_over_at DESC`,
+     ORDER BY d.handed_over_at DESC NULLS LAST, d.local_time DESC`,
     [day, operatorId]
   );
   return rows;

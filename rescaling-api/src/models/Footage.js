@@ -137,7 +137,7 @@ async function overdueCameras() {
   const { rows } = await pool.query(
     `WITH last AS (
        SELECT DISTINCT ON (device_serial) device_serial, day, local_time, operator_id
-       FROM deployments ORDER BY device_serial, handed_over_at DESC
+       FROM deployments ORDER BY device_serial, day DESC, handed_over_at DESC NULLS LAST, local_time DESC
      ),
      fs AS (SELECT day, device_serial FROM device_shifts GROUP BY 1, 2 HAVING SUM(recorded_hours) > $3)
      SELECT l.device_serial AS device, l.day AS "lastDeployed", l.local_time AS time,
