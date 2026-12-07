@@ -8,6 +8,7 @@ const Shift = require('../models/Shift');
 const SyncRun = require('../models/SyncRun');
 const Footage = require('../models/Footage');
 const { daysBack } = require('../utils/dates');
+const pushToSheet = require('./pushToSheet');
 
 const settings = () => ({
   country: process.env.RESCALING_COUNTRY || 'KE',
@@ -22,6 +23,17 @@ const settings = () => ({
 
 let running = null;
 let lastFootageSync = 0;
+let pushing = false;
+
+// Copies the newest days' full handover log to the Google Sheet (if set up),
+// in the background so a sync isn't held up by it. Older days don't change.
+function pushRecentToSheet() {
+  if (pushing || !pushToSheet.enabled()) return;
+  pushing = true;
+  pushToSheet.afterSync(daysBack(Number(process.env.SHEET_PUSH_DAYS) || 3))
+    .catch((err) => console.warn('[sheet] push failed:', err.message))
+    .finally(() => { pushing = false; });
+}
 
 // Every shift (camera footage) over the last `days` days, page by page.
 async function syncFootage(s) {
@@ -71,6 +83,7 @@ async function runOnce() {
       (footageRows === null ? '' : `, ${footageRows} footage rows`);
     await SyncRun.finish(runId, true, message);
     console.info(`[sync] ok: ${message}`);
+    if (require.main !== module) pushRecentToSheet();
     return { ok: true, message };
   } catch (err) {
     await SyncRun.finish(runId, false, err.message);

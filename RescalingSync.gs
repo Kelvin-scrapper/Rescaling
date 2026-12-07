@@ -122,31 +122,95 @@ function syncRescaling() {
     const today = Utilities.formatDate(new Date(), CONFIG.timezone, 'yyyy-MM-dd');
     for (let i = 0; i < CONFIG.deploymentDays; i++) {
       const d = shiftDay(today, -i);
-      const dep = apiGet('/v1/metrics/deployments?' + qs({ country: CONFIG.country, team: CONFIG.team, day: d }));
-      const names = {};
-      if (i < CONFIG.summaryDays) perDay.push({ day: d, ops: dep.operators || [], log: dep.deployments || [] });
-      (dep.operators || []).forEach(o => {
-        names[o.id] = o.name;
-        depRows.push([syncedAt, d, o.name, o.deployments, o.id]);
-      });
-      // One log tab per date, e.g. "Log 2026-12-01"
-      const logRows = (dep.deployments || []).map(x =>
-        [syncedAt, x.day, x.time, names[x.operator_id] || x.operator_id, x.device_serial,
-         x.business_name || '', x.handed_over_at, x.id]);
-      if (logRows.length) {
-        const logSheet = writeSheet(CONFIG.deploymentLogPrefix + d,
-          ['Synced at', 'Day', 'Time', 'Operator', 'Device', 'Business', 'Handed over at (UTC)', 'Deployment ID'],
-          logRows);
-        // That day's Day > Operator > count summary in columns J:L, beside the log
-        writeSummaryBlock(logSheet, 10, [{ day: d, ops: dep.operators || [], log: dep.deployments || [] }], syncedAt);
-        logCount += logRows.length;
-      }
+      const r = syncDeploymentDay(d, syncedAt);
+      (r.dep.operators || []).forEach(o => depRows.push([syncedAt, d, o.name, o.deployments, o.id]));
+      if (i < CONFIG.summaryDays) perDay.push({ day: d, ops: r.dep.operators || [], log: r.log });
+      logCount += r.log.length;
     }
     writeSheet(CONFIG.deploymentsSheet,
       ['Synced at', 'Day', 'Operator', 'Deployments', 'Operator ID'], depRows);
     writeSummary(CONFIG.summarySheet, perDay, syncedAt);
 
     Logger.log('Synced %s operators, %s shifts for %s; %s deployment rows', opRows.length, shiftRows.length, day, logCount);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// One day's handovers: fetches Rescaling's list and merges it with the rows
+// the day's Log tab already holds and any rows the internal server pushed
+// (`extra`). Rescaling sends only the newest 500 a day, so on busy days the
+// early ones drop off its list; merged rows are never dropped. Rewrites the
+// "Log yyyy-MM-dd" tab with that day's summary beside it.
+function syncDeploymentDay(d, syncedAt, extra) {
+  const dep = apiGet('/v1/metrics/deployments?' + qs({ country: CONFIG.country, team: CONFIG.team, day: d }));
+  const names = {};
+  (dep.operators || []).forEach(o => { names[o.id] = o.name; });
+  const log = mergeLog(CONFIG.deploymentLogPrefix + d, (dep.deployments || []).concat(extra || []), names);
+  const logRows = log.map(x =>
+    [syncedAt, x.day, x.time, names[x.operator_id] || x.operator_name || x.operator_id, x.device_serial,
+     x.business_name || '', x.handed_over_at, x.id]);
+  if (logRows.length) {
+    const logSheet = writeSheet(CONFIG.deploymentLogPrefix + d,
+      ['Synced at', 'Day', 'Time', 'Operator', 'Device', 'Business', 'Handed over at (UTC)', 'Deployment ID'],
+      logRows);
+    // That day's Day > Operator > count summary in columns J:N, beside the log
+    writeSummaryBlock(logSheet, 10, [{ day: d, ops: dep.operators || [], log: log }], syncedAt);
+    if (logRows.length < (dep.total || 0)) {
+      Logger.log('%s: Rescaling counts %s handovers, the log holds %s (%s early ones missing)',
+        d, String(dep.total), String(logRows.length), String(dep.total - logRows.length));
+    }
+  }
+  return { dep: dep, log: log };
+}
+
+// ---------- Push from the internal server ----------
+// The internal server (Rescaling Ops) keeps every handover it has seen. After
+// each of its syncs it POSTs each day's rows here, so the Log tabs hold the
+// whole day even when Rescaling's list has dropped the early ones. It can also
+// send every day it holds at once (`npm run push:sheet -- --all` on the server).
+//
+// SETUP (one time):
+//   1. Run setPushSecret() once (edit the value first, run, then blank it again).
+//   2. Deploy > New deployment > type "Web app": Execute as "Me",
+//      Who has access "Anyone". Copy the web app URL.
+//   3. Put the URL and the same secret in the server's deploy/.env as
+//      SHEET_PUSH_URL and SHEET_PUSH_SECRET, then restart the api container.
+// After editing this script later: Deploy > Manage deployments > edit >
+// Version "New version", so the web app runs the new code (the URL stays).
+function setPushSecret() {
+  PropertiesService.getScriptProperties().setProperty('SHEET_PUSH_SECRET', 'PUT_A_LONG_RANDOM_SECRET_HERE');
+  Logger.log('Push secret saved. Now remove it from the code above.');
+}
+
+// Body: { secret, day: "yyyy-MM-dd", rows: [{ id, time, operator, operator_id,
+//         device, business, handed_over_at }] }
+function doPost(e) {
+  const reply = (obj) => ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+  let body;
+  try {
+    body = JSON.parse(e.postData.contents);
+  } catch (err) {
+    return reply({ ok: false, error: 'not JSON' });
+  }
+  const secret = PropertiesService.getScriptProperties().getProperty('SHEET_PUSH_SECRET');
+  if (!secret || body.secret !== secret) return reply({ ok: false, error: 'wrong secret' });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(body.day)) || !Array.isArray(body.rows)) {
+    return reply({ ok: false, error: 'needs day and rows' });
+  }
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(150000)) return reply({ ok: false, error: 'busy, try again' });
+  try {
+    const extra = body.rows.filter(r => r && r.id).map(r => ({
+      id: String(r.id), day: body.day, time: String(r.time || ''), operator_id: String(r.operator_id || ''),
+      operator_name: String(r.operator || ''), device_serial: String(r.device || ''),
+      business_name: String(r.business || ''), handed_over_at: String(r.handed_over_at || ''),
+    }));
+    const syncedAt = Utilities.formatDate(new Date(), CONFIG.timezone, 'yyyy-MM-dd HH:mm:ss');
+    const r = syncDeploymentDay(body.day, syncedAt, extra);
+    return reply({ ok: true, day: body.day, rows: r.log.length, rescalingTotal: r.dep.total || 0 });
+  } catch (err) {
+    return reply({ ok: false, error: String(err.message || err) });
   } finally {
     lock.releaseLock();
   }
@@ -280,6 +344,31 @@ function writeSummaryBlock(sh, startCol, perDay, syncedAt) {
 }
 
 // ---------- Sheet helper ----------
+// The day's log: the given rows (Rescaling's, plus any the server pushed) and
+// the rows the tab already holds that those don't include. Newest first.
+function mergeLog(tabName, deployments, names) {
+  const byId = {};
+  deployments.forEach(x => { byId[x.id] = x; });
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(tabName);
+  const saved = sh && sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 8).getDisplayValues() : [];
+  if (saved.length) {
+    const idOf = {};
+    Object.keys(names).forEach(id => { idOf[names[id]] = id; });
+    saved.forEach(r => {
+      const id = String(r[7] || '');
+      if (!id || byId[id]) return;
+      const name = String(r[3] || '');
+      byId[id] = {
+        id: id, day: r[1], time: r[2].replace(/^(\d):/, '0$1:'),
+        operator_id: idOf[name] || name, operator_name: name,
+        device_serial: String(r[4] || ''), business_name: String(r[5] || ''), handed_over_at: r[6],
+      };
+    });
+  }
+  return Object.keys(byId).map(k => byId[k])
+    .sort((a, b) => String(b.time).localeCompare(String(a.time)) || String(b.id).localeCompare(String(a.id)));
+}
+
 function writeSheet(name, header, rows) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sh = ss.getSheetByName(name) || ss.insertSheet(name);

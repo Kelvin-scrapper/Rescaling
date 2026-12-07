@@ -583,3 +583,47 @@ describe('clips: what one mono recorded on one day', () => {
     assert.equal(conv.status, 501, JSON.stringify(conv.body));
   });
 });
+
+describe('sheet push', () => {
+  it('sends a day\'s stored handovers to the sheet web app, following its redirect', async () => {
+    const http = require('http');
+    const got = [];
+    const srv = http.createServer((req, res) => {
+      // Like Apps Script: the POST runs doPost, then redirects to the answer.
+      if (req.method === 'POST') {
+        let data = '';
+        req.on('data', (c) => { data += c; });
+        req.on('end', () => {
+          got.push(JSON.parse(data));
+          res.writeHead(302, { Location: '/result' });
+          res.end();
+        });
+      } else {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, rows: got.at(-1).rows.length, rescalingTotal: 5 }));
+      }
+    });
+    await new Promise((r) => srv.listen(0, r));
+    process.env.SHEET_PUSH_URL = `http://127.0.0.1:${srv.address().port}/exec`;
+    process.env.SHEET_PUSH_SECRET = 's3cret';
+    try {
+      const push = require('../src/jobs/pushToSheet');
+      const [r] = await push.pushDays([today]);
+      assert.equal(r.error, undefined, r.error);
+      assert.equal(got[0].secret, 's3cret');
+      assert.equal(got[0].day, today);
+      assert.ok(got[0].rows.length >= 5);
+      const one = got[0].rows.find((x) => x.id === 'd4');
+      assert.deepEqual([one.operator, one.device, one.time], ['Dennis Simiyu', 'DEV-9', '12:13']);
+      assert.match(one.handed_over_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+      // Unchanged since the last send: not sent again.
+      const [again] = await push.pushDays([today]);
+      assert.equal(again.skipped, 'unchanged');
+      assert.equal(got.length, 1);
+    } finally {
+      delete process.env.SHEET_PUSH_URL;
+      delete process.env.SHEET_PUSH_SECRET;
+      srv.close();
+    }
+  });
+});

@@ -10,7 +10,8 @@
     "db:setup": "node db/setup.js",
     "db:seed": "node db/seed.js",
     "db:hash": "node db/hash-password.js",
-    "sync": "node src/jobs/syncRescaling.js"
+    "sync": "node src/jobs/syncRescaling.js",
+    "push:sheet": "node src/jobs/pushToSheet.js"
   },
   "license": "UNLICENSED",
   "private": true,

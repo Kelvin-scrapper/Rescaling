@@ -1,6 +1,6 @@
 import { useEffect, useState  } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Download } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { usePage } from '../lib/pageContext';
 import { downloadCsv, fmtNum, fmtPct } from '../lib/utils';
@@ -9,7 +9,7 @@ import TodayOperators from '../components/TodayOperators';
 import CameraHealthStrip from '../components/CameraHealthStrip';
 import OperatorPanel from '../components/OperatorPanel';
 import { Card } from '../components/ui/card';
-import type { DayRow, DaySummary, ShiftsResponse } from '../types';
+import type { DayRow, DaySummary, LogRow, ShiftsResponse } from '../types';
 
 const WINDOW_DAYS = 14;
 
@@ -64,6 +64,29 @@ export default function Overview() {
     return () => registerExport(null);
   }, [summary, registerExport]);
 
+  // Every handover of the selected day, in the sheet's "Log" tab layout. The
+  // server keeps rows Rescaling's own list (newest 500 a day) has dropped.
+  const [logBusy, setLogBusy] = useState(false);
+  const downloadLog = async () => {
+    if (!day) return;
+    setLogBusy(true);
+    try {
+      const rows = await apiFetch<LogRow[]>(`/deployments/log?day=${day}`);
+      downloadCsv(
+        `log-${day}.csv`,
+        ['Day', 'Time', 'Operator', 'Device', 'Business', 'Handed over at (UTC)', 'Deployment ID', 'Duplicate', 'Shared with'],
+        rows.map((r) => [
+          day, r.time, r.operator, r.device, r.businessName ?? '', r.handedOverAt, r.id,
+          r.sameOperatorCount > 1 ? `x${r.sameOperatorCount}` : '', (r.sharedWith ?? []).join(', '),
+        ])
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLogBusy(false);
+    }
+  };
+
   if (error && !days) return <Card className="p-10 text-center text-crit">{error}</Card>;
   if (!days) return <Loading />;
   if (!days.length) return <Card className="p-10 text-center text-muted">Waiting for the first sync from Rescaling…</Card>;
@@ -106,6 +129,15 @@ export default function Overview() {
               ))}
             </select>
           </label>
+          <button
+            type="button"
+            onClick={downloadLog}
+            disabled={!day || logBusy}
+            title="Every handover of this day as a CSV, in the sheet's Log layout"
+            className="flex h-10 items-center gap-2 rounded-lg border border-line bg-surface px-3 text-sm font-medium hover:bg-line-soft disabled:opacity-50"
+          >
+            <Download size={16} aria-hidden="true" /> {logBusy ? 'Preparing…' : `Full log${dayRow ? ` (${fmtNum(dayRow.logged)})` : ''}`}
+          </button>
         </div>
       </section>
 
