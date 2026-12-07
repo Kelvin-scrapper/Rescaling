@@ -2,12 +2,19 @@
  * Rescaling -> Google Sheets sync
  *
  * Pulls data from the Rescaling API (the same API app.rescaling.ai uses) every 5 minutes
- * and writes it to two tabs:
+ * and writes it to these tabs. NOTHING IS THROWN AWAY: each run refreshes the
+ * recent days (last 14) and keeps every older day already in the sheet, so the
+ * sheet grows into a full history from the day collection started.
  *   - "Operators" : per-operator totals (the page's "see=operator" view)
  *   - "Shifts"    : every individual shift row
  *   - "Deployments"    : per day, each operator and how many cameras they deployed
  *   - "Deployment summary" : pivot-style, Day > Operator > devices deployed, day totals + grand total
- *   - "Log YYYY-MM-DD" : one tab per date, each handover (time, device, operator); API returns max 500 per day
+ *   - "Log YYYY-MM-DD" : one tab per date, each handover (time, device, operator)
+ *
+ * No 500 limit: Rescaling's handover list only returns a day's newest 500, but
+ * every row a sync has seen stays in its Log tab, and the internal server
+ * (which stores every handover) pushes full days in through doPost(). So the
+ * Log tabs hold the whole day even on busy days (550+ handovers).
  *
  * SETUP (one time):
  *   1. Open your Google Sheet > Extensions > Apps Script, paste this file, save.
@@ -33,7 +40,6 @@ const CONFIG = {
   deploymentsSheet: 'Deployments',       // per day, per operator: how many deployed
   deploymentLogPrefix: 'Log ',           // one tab per date: "Log 2026-12-01" (every handover)
   summarySheet: 'Deployment summary',    // pivot-style: Day > Operator > devices, day totals, grand total
-  summaryDays: 14,                       // days shown in the summary, newest first (1 = today only)
 };
 
 const API = 'https://api.rescaling.ai';
@@ -89,7 +95,7 @@ function syncRescaling() {
                      v.waiting_hours, v.refused_hours, v.reviewed_hours, v.yield]);
       });
     });
-    writeSheet(CONFIG.operatorsSheet,
+    writeKeepingOlder(CONFIG.operatorsSheet, days[days.length - 1],
       ['Synced at', 'Day', 'Operator', 'Operator ID', 'Cameras', 'Shifts', 'Recorded h', 'Approved h',
        'Waiting h', 'Refused h', 'Reviewed h', 'Yield'],
       opRows);
@@ -111,7 +117,7 @@ function syncRescaling() {
       cursor = page.next_cursor;
       pages++;
     } while (cursor && pages < CONFIG.maxShiftPages);
-    writeSheet(CONFIG.shiftsSheet,
+    writeKeepingOlder(CONFIG.shiftsSheet, days[days.length - 1],
       ['Synced at', 'Day', 'Operator', 'Device', 'Device model', 'Device kind', 'Team', 'Country',
        'Manager', 'Recorded h', 'Approved h', 'Waiting h', 'Refused h', 'Yield', 'Shift ID'],
       shiftRows);
@@ -124,12 +130,15 @@ function syncRescaling() {
       const d = shiftDay(today, -i);
       const r = syncDeploymentDay(d, syncedAt);
       (r.dep.operators || []).forEach(o => depRows.push([syncedAt, d, o.name, o.deployments, o.id]));
-      if (i < CONFIG.summaryDays) perDay.push({ day: d, ops: r.dep.operators || [], log: r.log });
+      perDay.push({ day: d, ops: r.dep.operators || [], log: r.log });
       logCount += r.log.length;
     }
-    writeSheet(CONFIG.deploymentsSheet,
+    const firstDepDay = shiftDay(today, -(CONFIG.deploymentDays - 1));
+    const olderDep = writeKeepingOlder(CONFIG.deploymentsSheet, firstDepDay,
       ['Synced at', 'Day', 'Operator', 'Deployments', 'Operator ID'], depRows);
-    writeSummary(CONFIG.summarySheet, perDay, syncedAt);
+    // The summary covers every day: recent ones from this run, older ones from
+    // the kept Deployments rows and each day's Log tab.
+    writeSummary(CONFIG.summarySheet, perDay.concat(olderSummaryDays(olderDep)), syncedAt);
 
     Logger.log('Synced %s operators, %s shifts for %s; %s deployment rows', opRows.length, shiftRows.length, day, logCount);
   } finally {
@@ -157,7 +166,7 @@ function syncDeploymentDay(d, syncedAt, extra) {
     // That day's Day > Operator > count summary in columns J:N, beside the log
     writeSummaryBlock(logSheet, 10, [{ day: d, ops: dep.operators || [], log: log }], syncedAt);
     if (logRows.length < (dep.total || 0)) {
-      Logger.log('%s: Rescaling counts %s handovers, the log holds %s (%s early ones missing)',
+      Logger.log('%s: Rescaling counts %s handovers, the log holds %s (%s early ones missing: the server push or a Full log CSV from the dashboard fills them)',
         d, String(dep.total), String(logRows.length), String(dep.total - logRows.length));
     }
   }
@@ -367,6 +376,43 @@ function mergeLog(tabName, deployments, names) {
   }
   return Object.keys(byId).map(k => byId[k])
     .sort((a, b) => String(b.time).localeCompare(String(a.time)) || String(b.id).localeCompare(String(a.id)));
+}
+
+// Writes `rows` (the days this run refreshed, from firstDay on) and keeps every
+// row already in the tab for an earlier day, so history is never lost.
+// Column B must be the Day. Returns the kept older rows.
+function writeKeepingOlder(name, firstDay, header, rows) {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
+  let older = [];
+  if (sh && sh.getLastRow() > 1) {
+    older = sh.getRange(2, 1, sh.getLastRow() - 1, header.length).getValues()
+      .filter(r => { const d = dayText(r[1]); return d && d < firstDay; })
+      .map(r => { r[1] = dayText(r[1]); return r; })
+      .sort((a, b) => (a[1] < b[1] ? 1 : a[1] > b[1] ? -1 : 0));   // newest first
+  }
+  writeSheet(name, header, rows.concat(older));
+  return older;
+}
+
+// A Day cell as yyyy-MM-dd (Sheets turns typed dates into Date values).
+function dayText(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone(), 'yyyy-MM-dd');
+  const t = String(v || '').trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(t) ? t : '';
+}
+
+// Summary entries for days older than this run: operator counts from the kept
+// Deployments rows, handovers from that day's Log tab. Newest first.
+function olderSummaryDays(olderDepRows) {
+  const byDay = {};
+  olderDepRows.forEach(r => {
+    (byDay[r[1]] = byDay[r[1]] || []).push({ id: String(r[4]), name: String(r[2]), deployments: Number(r[3]) || 0 });
+  });
+  return Object.keys(byDay).sort().reverse().map(day => {
+    const ops = byDay[day], names = {};
+    ops.forEach(o => { names[o.id] = o.name; });
+    return { day: day, ops: ops, log: mergeLog(CONFIG.deploymentLogPrefix + day, [], names) };
+  });
 }
 
 function writeSheet(name, header, rows) {

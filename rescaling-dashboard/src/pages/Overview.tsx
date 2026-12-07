@@ -72,11 +72,16 @@ export default function Overview() {
     setLogBusy(true);
     try {
       const rows = await apiFetch<LogRow[]>(`/deployments/log?day=${day}`);
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const now = new Date();
+      const syncedAt = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
       downloadCsv(
         `log-${day}.csv`,
-        ['Day', 'Time', 'Operator', 'Device', 'Business', 'Handed over at (UTC)', 'Deployment ID', 'Duplicate', 'Shared with'],
+        // Columns A–H match the sheet's Log tab, so the file can be imported
+        // into "Log <day>" as-is (File > Import > Replace current sheet).
+        ['Synced at', 'Day', 'Time', 'Operator', 'Device', 'Business', 'Handed over at (UTC)', 'Deployment ID', 'Duplicate', 'Shared with'],
         rows.map((r) => [
-          day, r.time, r.operator, r.device, r.businessName ?? '', r.handedOverAt, r.id,
+          syncedAt, day, r.time, r.operator, r.device, r.businessName ?? '', r.handedOverAt, r.id,
           r.sameOperatorCount > 1 ? `x${r.sameOperatorCount}` : '', (r.sharedWith ?? []).join(', '),
         ])
       );

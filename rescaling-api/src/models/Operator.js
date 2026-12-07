@@ -16,7 +16,7 @@ async function list(fromDay) {
 // One operator's devices since `fromDay`: per day (devices, handovers, flags)
 // and per device (which days it went out, how often).
 async function history(operatorId, fromDay) {
-  const [op, counts, pairs, shared, status] = await Promise.all([
+  const [op, counts, pairs, shared] = await Promise.all([
     pool.query('SELECT id, name FROM operators WHERE id = $1', [operatorId]),
     // Rescaling's own count: complete, but counts a repeated device twice.
     pool.query(
@@ -41,21 +41,19 @@ async function history(operatorId, fromDay) {
        GROUP BY d.day, d.device_serial`,
       [operatorId, fromDay]
     ),
-    // Days where Rescaling's log was cut at 500, so this operator's log may be partial.
-    pool.query('SELECT day FROM deployment_days WHERE day >= $1 AND truncated', [fromDay]),
   ]);
   if (!op.rows[0]) return null;
 
   const sharedKey = new Map(shared.rows.map((s) => [`${s.day}|${s.device}`, s.with]));
-  const partialDays = new Set(status.rows.map((r) => r.day));
 
   const byDay = new Map();
   for (const c of counts.rows) {
-    byDay.set(c.day, { day: c.day, handovers: c.deployments, devices: c.deployments, duplicates: 0, shared: 0, partial: partialDays.has(c.day) });
+    byDay.set(c.day, { day: c.day, handovers: c.deployments, devices: c.deployments, duplicates: 0, shared: 0, stored: 0 });
   }
   const byDevice = new Map();
   for (const p of pairs.rows) {
-    const d = byDay.get(p.day) || { day: p.day, handovers: 0, devices: 0, duplicates: 0, shared: 0, partial: partialDays.has(p.day) };
+    const d = byDay.get(p.day) || { day: p.day, handovers: 0, devices: 0, duplicates: 0, shared: 0, stored: 0 };
+    d.stored += p.handovers;
     if (p.handovers > 1) {
       d.duplicates += 1;
       d.devices -= p.handovers - 1; // each device counts once per day
@@ -70,7 +68,13 @@ async function history(operatorId, fromDay) {
     dev.days.push({ day: p.day, handovers: p.handovers, sharedWith });
   }
 
-  const days = [...byDay.values()].sort((a, b) => (a.day < b.day ? 1 : -1));
+  // Every handover the server has seen is kept, so Rescaling's 500-a-day cap
+  // doesn't apply here: a day is only partial if fewer rows are stored than
+  // Rescaling counts for this operator (the server missed them before they
+  // dropped off Rescaling's list).
+  const days = [...byDay.values()]
+    .map(({ stored, ...d }) => ({ ...d, partial: stored < d.handovers }))
+    .sort((a, b) => (a.day < b.day ? 1 : -1));
   const devices = [...byDevice.values()]
     .map((d) => {
       d.days.sort((a, b) => (a.day < b.day ? -1 : 1));

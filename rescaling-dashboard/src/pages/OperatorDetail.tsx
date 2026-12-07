@@ -252,7 +252,7 @@ export default function OperatorDetail() {
           </div>
           {selected?.partial && (
             <p className="mx-5 mb-3 rounded-lg bg-line-soft px-3 py-2 text-xs text-muted">
-              Rescaling only returned part of this day's log (500-row limit), so some handovers may be missing below. The count above is complete.
+              Some of this day's handovers dropped off Rescaling's list (newest 500 a day) before the dashboard stored them, so a few may be missing below. The count above is complete.
             </p>
           )}
           <div className="overflow-x-auto border-t border-line">

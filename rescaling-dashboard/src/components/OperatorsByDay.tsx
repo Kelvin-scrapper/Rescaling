@@ -276,7 +276,7 @@ export default function OperatorsByDay({
                     <td className="border-b border-line px-3 py-2.5 text-[13px] font-semibold">
                       {shared ? <span className="text-dup">{shared} shared device{shared > 1 ? 's' : ''}</span> : <span className="text-faint">—</span>}
                       {!s.complete && (
-                        <span className="ml-2 font-normal text-muted" title="Rescaling returns the newest 500 handovers per request; repeats among the rest can't be checked.">
+                        <span className="ml-2 font-normal text-muted" title="Rows the dashboard stored / handovers Rescaling counts. Every handover is kept once synced; missing ones dropped off Rescaling's list (newest 500 a day) before a sync saw them.">
                           · log {fmtNum(s.logged)}/{fmtNum(s.total)}
                         </span>
                       )}
