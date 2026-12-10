@@ -59,29 +59,79 @@ function byManager(now, before) {
   });
 }
 
-// GET /shifts/performance?days=7|14|30
-// Operators and team managers over the last N days up to the newest processed day, and over the
-// N days before (only when the stored history covers all of them).
+const mondayOf = (day) => addDays(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7));
+
+// The days to show and the days to compare them with.
+// day:  one day, against the day with data before it.
+// week: Monday to Sunday (or the newest processed day), against the same days a week earlier.
+// N:    the last N days, against the N days before.
+function period(view, date, dayList) {
+  const last = dayList[0].day;
+  const first = dayList[dayList.length - 1].day;
+  if (view === 'day') {
+    const earlier = dayList.find((d) => d.day < date)?.day ?? null;
+    return {
+      from: date, to: date, prevFrom: earlier, prevTo: earlier, comparable: Boolean(earlier),
+      prevDate: earlier, nextDate: dayList.filter((d) => d.day > date).pop()?.day ?? null,
+    };
+  }
+  const monday = mondayOf(date);
+  const sunday = addDays(monday, 6);
+  const from = view === 'week' ? monday : addDays(last, 1 - view);
+  const to = view === 'week' && sunday < last ? sunday : last;
+  const back = view === 'week' ? 7 : view;
+  const prevFrom = addDays(from, -back);
+  const week = view === 'week';
+  return {
+    from, to, prevFrom, prevTo: addDays(to, -back), comparable: first <= prevFrom,
+    prevDate: week && first < monday ? addDays(monday, -7) : null,
+    nextDate: week && last > sunday ? addDays(monday, 7) : null,
+  };
+}
+
+// Totals per day (newest 30) or per Monday-to-Sunday week (newest 12).
+function historyOf(view, dayList) {
+  const key = view === 'week' ? mondayOf : (d) => d;
+  return [...new Set(dayList.map((d) => key(d.day)))].slice(0, view === 'week' ? 12 : 30).map((date) => ({
+    date, ...addUp(dayList.filter((d) => key(d.day) === date)),
+  }));
+}
+
+// GET /shifts/performance?view=day|week[&date=YYYY-MM-DD]  or  ?days=7|14|30
+// Operators and team managers over one day, one week, or the last N days up to
+// the newest processed day, with the period before when the history covers it.
 async function performance(req, res) {
-  const days = req.query.days === undefined ? 14 : Number(req.query.days);
-  if (!PERFORMANCE_DAYS.includes(days)) return res.status(400).json({ error: 'days must be 7, 14 or 30' });
-  const { first, last: to } = await Shift.dayBounds();
-  const from = to && addDays(to, 1 - days);
-  const prevTo = to && addDays(from, -1);
-  const prevFrom = to && addDays(from, -days);
-  const comparable = Boolean(to && first <= prevFrom);
-  const now = to ? await Shift.totals(from, to) : [];
-  const before = comparable ? await Shift.totals(prevFrom, prevTo) : [];
+  const { view: asked = 'day', date: wanted } = req.query;
+  const view = req.query.days === undefined ? asked : Number(req.query.days);
+  if (!['day', 'week', ...PERFORMANCE_DAYS].includes(view)) {
+    return res.status(400).json({ error: 'view must be day or week, or days must be 7, 14 or 30' });
+  }
+  if (wanted !== undefined && (!isDay(wanted) || Number.isNaN(Date.parse(`${wanted}T00:00:00Z`)))) {
+    return res.status(400).json({ error: 'date must be YYYY-MM-DD' });
+  }
+  const dayList = await Shift.dayTotals();
+  const base = { view, target: TARGET_HOURS, firstDay: null, lastDay: null, from: null, to: null };
+  if (!dayList.length) return res.json(base);
+
+  const lastDay = dayList[0].day;
+  const firstDay = dayList[dayList.length - 1].day;
+  // A date outside the stored days shows the nearest one.
+  const date = !wanted || wanted > lastDay ? lastDay : wanted < firstDay ? firstDay : wanted;
+  const p = period(view, date, dayList);
+  const now = await Shift.totals(p.from, p.to);
+  const before = p.comparable ? await Shift.totals(p.prevFrom, p.prevTo) : [];
   const byId = new Map(before.map((r) => [r.operatorId, r]));
   res.json({
-    days, target: TARGET_HOURS, from, to, prevFrom, prevTo, firstDay: first, comparable,
+    ...base, ...p, firstDay, lastDay,
     totals: addUp(now),
-    previous: comparable ? addUp(before) : null,
+    previous: p.comparable ? addUp(before) : null,
     managers: byManager(now, before),
     operators: now.map((r) => ({
       ...withRates(r),
       previous: byId.has(r.operatorId) ? withRates(byId.get(r.operatorId)) : null,
     })),
+    approvedByDay: view === 'week' ? await Shift.approvedByDay(p.from, p.to) : [],
+    history: view === 'day' || view === 'week' ? historyOf(view, dayList) : [],
   });
 }
 

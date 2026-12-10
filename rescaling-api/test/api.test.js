@@ -491,6 +491,32 @@ describe('shifts', () => {
       assert.equal(boss.previous.hoursPerCamera, 1);
       assert.equal(managers.find((m) => m.name === null).operators, 1, 'no manager in Rescaling');
 
+      // Daily: one day against the last day with data before it.
+      const daily = (await t.request('GET', `/shifts/performance?view=day&date=${day(6)}`, tokens.admin)).body;
+      assert.equal(daily.from, day(6));
+      assert.equal(daily.to, day(6));
+      assert.equal(daily.totals.approvedHours, 8);
+      assert.equal(daily.previous.approvedHours, 4);
+      assert.equal(daily.prevDate, day(7));
+      assert.equal(daily.nextDate, yesterday);
+      assert.deepEqual(daily.history.map((h) => h.date), [yesterday, day(6), day(7), day(13)]);
+      assert.equal((await t.request('GET', '/shifts/performance', tokens.admin)).body.to, yesterday, 'newest day by default');
+      assert.equal((await t.request('GET', '/shifts/performance?view=day&date=2000-01-01', tokens.admin)).body.to, day(13));
+
+      // Weekly: Monday to Sunday, with each operator's approved hours per day.
+      const weekly = (await t.request('GET', `/shifts/performance?view=week&date=${day(7)}`, tokens.admin)).body;
+      assert.equal(new Date(weekly.from).getUTCDay(), 1);
+      assert.ok(weekly.from <= day(7) && weekly.to >= day(7));
+      assert.equal(weekly.approvedByDay.find((x) => x.operatorId === 'perf-1' && x.day === day(7)).approvedHours, 4);
+      assert.equal(weekly.approvedByDay.reduce((s, x) => s + x.approvedHours, 0), weekly.totals.approvedHours);
+      assert.equal(weekly.history.find((h) => h.date === weekly.from).approvedHours, weekly.totals.approvedHours);
+      const thisWeek = (await t.request('GET', '/shifts/performance?view=week', tokens.admin)).body;
+      assert.equal(thisWeek.to, yesterday, 'a week in progress stops at the newest processed day');
+      assert.equal(thisWeek.prevTo, day(7), 'and is compared with the same days');
+      for (const q of ['view=month', 'view=day&date=x', 'view=day&date=2026-13-45']) {
+        assert.equal((await t.request('GET', `/shifts/performance?${q}`, tokens.admin)).status, 400);
+      }
+
       const longer = await t.request('GET', '/shifts/performance?days=14', tokens.admin);
       assert.equal(longer.body.comparable, false, 'history does not reach the 14 days before');
       assert.equal(longer.body.previous, null);

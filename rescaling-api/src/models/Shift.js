@@ -49,12 +49,6 @@ async function forDay(day) {
   return rows;
 }
 
-// First and last day with shift data.
-async function dayBounds() {
-  const { rows } = await pool.query('SELECT MIN(day) AS first, MAX(day) AS last FROM operator_shifts');
-  return rows[0];
-}
-
 // Each operator's figures added up over from..to (one operator when operatorId is given),
 // with the team manager Rescaling says they report to now. A manager who also
 // deploys cameras counts in their own team.
@@ -75,4 +69,29 @@ async function totals(from, to, operatorId = null) {
   return rows;
 }
 
-module.exports = { saveDay, listDays, forDay, dayBounds, totals };
+// Figures for every day that has shift data, newest first.
+async function dayTotals(operatorId = null) {
+  const { rows } = await pool.query(
+    `SELECT day, 1::int AS days,
+            COALESCE(SUM(cameras), 0)::int AS cameras, COALESCE(SUM(shifts), 0)::int AS shifts,
+            COALESCE(SUM(recorded_hours), 0) AS "recordedHours", COALESCE(SUM(approved_hours), 0) AS "approvedHours",
+            COALESCE(SUM(refused_hours), 0) AS "refusedHours", COALESCE(SUM(waiting_hours), 0) AS "waitingHours"
+     FROM operator_shifts WHERE ($1::text IS NULL OR operator_id = $1)
+     GROUP BY day ORDER BY day DESC`,
+    [operatorId]
+  );
+  return rows;
+}
+
+// Each operator's approved hours on each day of from..to.
+async function approvedByDay(from, to, operatorId = null) {
+  const { rows } = await pool.query(
+    `SELECT operator_id AS "operatorId", day, COALESCE(approved_hours, 0) AS "approvedHours"
+     FROM operator_shifts
+     WHERE day BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR operator_id = $3)`,
+    [from, to, operatorId]
+  );
+  return rows;
+}
+
+module.exports = { saveDay, listDays, forDay, dayTotals, approvedByDay, totals };

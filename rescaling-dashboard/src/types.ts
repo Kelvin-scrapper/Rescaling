@@ -124,8 +124,15 @@ export interface PerformanceManager extends PerformanceFigures {
 }
 
 export interface PerformanceResponse {
-  days: number;
+  view: 'day' | 'week' | 7 | 14 | 30;
   target: number;
+  lastDay: string | null;
+  prevDate: string | null; // where the earlier / later arrows go
+  nextDate: string | null;
+  // Week view: each operator's approved hours per day.
+  approvedByDay: { operatorId: string; day: string; approvedHours: number }[];
+  // Day and week views: totals per day, or per week (date = its Monday).
+  history: (PerformanceFigures & { date: string })[];
   from: string | null;
   to: string | null;
   prevFrom: string | null;
