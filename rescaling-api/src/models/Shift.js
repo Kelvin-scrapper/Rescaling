@@ -49,4 +49,25 @@ async function forDay(day) {
   return rows;
 }
 
-module.exports = { saveDay, listDays, forDay };
+// First and last day with shift data.
+async function dayBounds() {
+  const { rows } = await pool.query('SELECT MIN(day) AS first, MAX(day) AS last FROM operator_shifts');
+  return rows[0];
+}
+
+// Each operator's figures added up over from..to (one operator when operatorId is given).
+async function totals(from, to, operatorId = null) {
+  const { rows } = await pool.query(
+    `SELECT s.operator_id AS "operatorId", o.name, COUNT(*)::int AS days,
+            COALESCE(SUM(s.cameras), 0)::int AS cameras, COALESCE(SUM(s.shifts), 0)::int AS shifts,
+            COALESCE(SUM(s.recorded_hours), 0) AS "recordedHours", COALESCE(SUM(s.approved_hours), 0) AS "approvedHours",
+            COALESCE(SUM(s.refused_hours), 0) AS "refusedHours", COALESCE(SUM(s.waiting_hours), 0) AS "waitingHours"
+     FROM operator_shifts s JOIN operators o ON o.id = s.operator_id
+     WHERE s.day BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR s.operator_id = $3)
+     GROUP BY s.operator_id, o.name ORDER BY o.name`,
+    [from, to, operatorId]
+  );
+  return rows;
+}
+
+module.exports = { saveDay, listDays, forDay, dayBounds, totals };

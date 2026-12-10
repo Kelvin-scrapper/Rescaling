@@ -4,6 +4,7 @@
 if (require.main === module) require('dotenv').config();
 const rescaling = require('../utils/rescalingClient');
 const Deployment = require('../models/Deployment');
+const { completeDay } = require('../utils/fieldDeployments');
 const Shift = require('../models/Shift');
 const SyncRun = require('../models/SyncRun');
 const Footage = require('../models/Footage');
@@ -60,9 +61,10 @@ async function runOnce() {
   let footageRows = null;
   try {
     for (const day of daysBack(s.deploymentDays)) {
-      const dep = await rescaling.get('/v1/metrics/deployments', {
+      let dep = await rescaling.get('/v1/metrics/deployments', {
         country: s.country, team: s.team, day, limit: 500,
       });
+      dep = await completeDay(day, dep, s.team);
       await Deployment.saveDay(day, dep);
       deploymentRows += (dep.deployments || []).length;
     }

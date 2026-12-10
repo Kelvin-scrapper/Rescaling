@@ -13,6 +13,7 @@ const NAV = [
   { to: '/devices', label: 'Devices' },
   { to: '/cameras', label: 'Camera health' },
   { to: '/shifts', label: 'Shifts' },
+  { to: '/performance', label: 'Performance' },
 ];
 
 export default function Layout() {

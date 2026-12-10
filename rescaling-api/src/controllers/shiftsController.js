@@ -23,4 +23,50 @@ async function devices(req, res) {
   res.json({ day: req.query.day, operator, devices: await Footage.operatorDevices(req.query.day, operator) });
 }
 
-module.exports = { list, devices };
+const PERFORMANCE_DAYS = [7, 14, 30];
+const TARGET_HOURS = 3.5; // approved hours per camera per day
+
+const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+
+function withRates(f) {
+  const reviewed = f.approvedHours + f.refusedHours;
+  return {
+    ...f,
+    yield: reviewed ? f.approvedHours / reviewed : null,
+    hoursPerCamera: f.cameras ? f.approvedHours / f.cameras : null,
+  };
+}
+
+function addUp(rows) {
+  const sum = (k) => rows.reduce((s, r) => s + r[k], 0);
+  return withRates(Object.fromEntries(
+    ['days', 'cameras', 'shifts', 'recordedHours', 'approvedHours', 'refusedHours', 'waitingHours'].map((k) => [k, sum(k)])
+  ));
+}
+
+// GET /shifts/performance?days=7|14|30
+// Operators over the last N days up to the newest processed day, and over the
+// N days before (only when the stored history covers all of them).
+async function performance(req, res) {
+  const days = req.query.days === undefined ? 14 : Number(req.query.days);
+  if (!PERFORMANCE_DAYS.includes(days)) return res.status(400).json({ error: 'days must be 7, 14 or 30' });
+  const { first, last: to } = await Shift.dayBounds();
+  const from = to && addDays(to, 1 - days);
+  const prevTo = to && addDays(from, -1);
+  const prevFrom = to && addDays(from, -days);
+  const comparable = Boolean(to && first <= prevFrom);
+  const now = to ? await Shift.totals(from, to) : [];
+  const before = comparable ? await Shift.totals(prevFrom, prevTo) : [];
+  const byId = new Map(before.map((r) => [r.operatorId, r]));
+  res.json({
+    days, target: TARGET_HOURS, from, to, prevFrom, prevTo, firstDay: first, comparable,
+    totals: addUp(now),
+    previous: comparable ? addUp(before) : null,
+    operators: now.map((r) => ({
+      ...withRates(r),
+      previous: byId.has(r.operatorId) ? withRates(byId.get(r.operatorId)) : null,
+    })),
+  });
+}
+
+module.exports = { list, devices, performance };

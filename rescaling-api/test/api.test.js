@@ -181,6 +181,37 @@ describe('sync', () => {
     await t.db.query(`UPDATE deployments SET local_time = '12:10' WHERE id = 'd1'`);
   });
 
+  it('fills a day cut at 500 from the full field list', async () => {
+    const day = t.fake.deployments[today];
+    // Rescaling's metrics list is cut off and misses d0, an early handover.
+    t.fake.deployments[today] = { ...day, total: 6, truncated: true };
+    t.fake.field[today] = {
+      truncated: false,
+      rows: [
+        { id: 'd0', team_id: 'other-team', deployed_by_name: 'Evaline Gakui', device_serial: 'DEV-X', handed_over_at: `${today}T03:00:00Z`, local_day: today },
+        { id: 'd0', team_id: '01a1b640-dfee-7187-9065-443e5efa243a', deployed_by_name: 'evaline gakui ', device_serial: 'DEV-5', handed_over_at: `${today}T04:05:00Z`, local_day: today, business_name: 'Shop' },
+        { id: 'd1', team_id: '01a1b640-dfee-7187-9065-443e5efa243a', deployed_by_name: 'Evaline Gakui', device_serial: 'DEV-1', handed_over_at: `${today}T09:10:00Z`, local_day: today },
+        { id: 'dz', team_id: '01a1b640-dfee-7187-9065-443e5efa243a', deployed_by_name: 'Somebody Unknown', device_serial: 'DEV-Z', handed_over_at: `${today}T05:00:00Z`, local_day: today },
+      ],
+    };
+    try {
+      const res = await t.request('POST', '/sync', tokens.admin);
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      const { rows } = await t.db.query(`SELECT operator_id, device_serial, local_time, business_name, handed_over_at FROM deployments WHERE id = 'd0'`);
+      assert.equal(rows.length, 1, 'the early handover is stored');
+      assert.deepEqual([rows[0].operator_id, rows[0].device_serial, rows[0].local_time, rows[0].business_name], ['op-e', 'DEV-5', '07:05', 'Shop']);
+      assert.equal(new Date(rows[0].handed_over_at).toISOString(), `${today}T04:05:00.000Z`);
+      const { rows: days } = await t.db.query('SELECT truncated FROM deployment_days WHERE day = $1', [today]);
+      assert.equal(days[0].truncated, false, 'day is complete: 6 of 6 stored');
+      assert.equal((await t.db.query(`SELECT 1 FROM deployments WHERE id = 'dz'`)).rows.length, 0, 'unknown deployer skipped');
+    } finally {
+      await t.db.query(`DELETE FROM deployments WHERE id = 'd0'`);
+      t.fake.deployments[today] = day;
+      delete t.fake.field[today];
+      await t.request('POST', '/sync', tokens.admin);
+    }
+  });
+
   it('records a failed run', async () => {
     const original = t.fake.deployments[today];
     t.fake.deployments[today] = null;
@@ -420,6 +451,43 @@ describe('shifts', () => {
 
   it('validates the day', async () => {
     assert.equal((await t.request('GET', '/shifts?day=x', tokens.viewer)).status, 400);
+  });
+
+  it('adds up performance over a period and compares with the one before', async () => {
+    const day = (n) => daysBack(40)[n + 1]; // n days before yesterday, the newest processed day
+    const add = (n, op, cameras, approved, refused) => t.db.query(
+      `INSERT INTO operator_shifts (day, operator_id, cameras, shifts, recorded_hours, approved_hours, refused_hours, waiting_hours)
+       VALUES ($1, $2, $3, 1, $4, $5, $6, 1)`, [day(n), op, cameras, approved + refused + 1, approved, refused]);
+    await t.db.query("INSERT INTO operators (id, name) VALUES ('perf-1', 'Perf One') ON CONFLICT DO NOTHING");
+    try {
+      await add(6, 'perf-1', 2, 8, 2);   // first day of the 7
+      await add(7, 'perf-1', 4, 4, 4);   // last day of the 7 before
+      await add(13, 'perf-1', 1, 1, 1);  // first day of the 7 before
+      const res = await t.request('GET', '/shifts/performance?days=7', tokens.admin);
+      assert.equal(res.status, 200);
+      assert.equal(res.body.to, yesterday);
+      assert.equal(res.body.from, day(6));
+      assert.equal(res.body.comparable, true);
+      const one = res.body.operators.find((o) => o.operatorId === 'perf-1');
+      assert.equal(one.hoursPerCamera, 4);
+      assert.equal(one.yield, 0.8, 'waiting hours are not counted as refused');
+      assert.equal(one.previous.hoursPerCamera, 1);
+      assert.equal(one.previous.yield, 0.5);
+      assert.equal(res.body.operators.find((o) => o.operatorId === 'op-e').previous, null);
+      assert.equal(res.body.totals.approvedHours, 23);
+      assert.equal(res.body.totals.cameras, 7);
+
+      const longer = await t.request('GET', '/shifts/performance?days=14', tokens.admin);
+      assert.equal(longer.body.comparable, false, 'history does not reach the 14 days before');
+      assert.equal(longer.body.previous, null);
+      for (const bad of ['5', 'x', '']) {
+        assert.equal((await t.request('GET', `/shifts/performance?days=${bad}`, tokens.admin)).status, 400);
+      }
+      assert.equal((await t.request('GET', '/shifts/performance')).status, 401);
+    } finally {
+      await t.db.query("DELETE FROM operator_shifts WHERE operator_id = 'perf-1'");
+      await t.db.query("DELETE FROM operators WHERE id = 'perf-1'");
+    }
   });
 });
 

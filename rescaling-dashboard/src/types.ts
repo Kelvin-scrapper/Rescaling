@@ -97,6 +97,38 @@ export interface ShiftsResponse {
   operators: ShiftOperator[];
 }
 
+export interface PerformanceFigures {
+  days: number;
+  cameras: number; // camera-days: cameras with footage, added up over the days
+  shifts: number;
+  recordedHours: number;
+  approvedHours: number;
+  refusedHours: number;
+  waitingHours: number;
+  yield: number | null;
+  hoursPerCamera: number | null;
+}
+
+export interface PerformanceOperator extends PerformanceFigures {
+  operatorId: string;
+  name: string;
+  previous: PerformanceFigures | null;
+}
+
+export interface PerformanceResponse {
+  days: number;
+  target: number;
+  from: string | null;
+  to: string | null;
+  prevFrom: string | null;
+  prevTo: string | null;
+  firstDay: string | null;
+  comparable: boolean;
+  totals: PerformanceFigures;
+  previous: PerformanceFigures | null;
+  operators: PerformanceOperator[];
+}
+
 export interface SyncRun {
   id: number;
   startedAt: string;

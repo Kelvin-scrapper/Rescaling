@@ -15,7 +15,7 @@ function stubModule(relPath, exports) {
 
 // What the fake Rescaling API returns. Tests replace `fake.deployments[day]`
 // / `fake.shifts[day]` to simulate what Rescaling has.
-const fake = { deployments: {}, shifts: {}, deviceShifts: {}, footage: [], people: [], clips: {}, calls: [] };
+const fake = { deployments: {}, shifts: {}, deviceShifts: {}, footage: [], people: [], clips: {}, field: {}, calls: [] };
 const fakeRescaling = {
   async get(apiPath, params) {
     fake.calls.push({ apiPath, params });
@@ -35,6 +35,9 @@ const fakeRescaling = {
     }
     if (apiPath === '/v1/catalog/clips') {
       return fake.clips[params.shift] || { outcomes: [], shifts: [] };
+    }
+    if (apiPath === '/v1/field/deployments') {
+      return fake.field[params.from] || { rows: [], truncated: false, next_cursor: null };
     }
     if (apiPath === '/v1/metrics/overview') {
       return { cards: fake.cards || [] };

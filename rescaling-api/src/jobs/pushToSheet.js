@@ -4,7 +4,7 @@
 // on busy days the sheet (which reads Rescaling directly) misses the early
 // ones. This server keeps every handover it has seen, so after each sync it
 // POSTs each day's rows to the sheet's Apps Script web app, which merges them
-// into that day's "Log" tab. See doPost() in RescalingSync.gs.
+// into that day's "Log" tab. See doPost() in RescalingOps.gs.
 //
 // Off unless SHEET_PUSH_URL and SHEET_PUSH_SECRET are set. A day is only sent
 // again when its row count has changed since the last successful send.

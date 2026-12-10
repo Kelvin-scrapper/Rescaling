@@ -5,6 +5,7 @@ import { PageProvider } from './lib/pageContext';
 import Login from './pages/Login';
 import Overview from './pages/Overview';
 import Shifts from './pages/Shifts';
+import Performance from './pages/Performance';
 import Operators from './pages/Operators';
 import OperatorDetail from './pages/OperatorDetail';
 import Users from './pages/Users';
@@ -58,6 +59,7 @@ export default function App() {
             <Route path="devices" element={<Devices />} />
             <Route path="devices/:serial" element={<Devices />} />
             <Route path="shifts" element={<Shifts />} />
+            <Route path="performance" element={<Performance />} />
             <Route path="users" element={<AdminOnly><Users /></AdminOnly>} />
             <Route path="users/logs" element={<AdminOnly><Logs /></AdminOnly>} />
           </Route>
