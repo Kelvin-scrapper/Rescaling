@@ -475,8 +475,8 @@ function OperatorPanel({ id, name, startView, startDate }: { id: string; name: s
   );
 }
 
-const WORKER_COLUMNS = ['Worker', 'Worker ID', 'Approved h', 'Recorded h', 'Yield', 'Refused h', 'Waiting h', 'Shifts', 'Cameras'];
-const workerCells = (w: WorkerHours) => [w.name, w.workerId, w.approvedHours, w.recordedHours, w.yield?.toFixed(3), w.refusedHours, w.waitingHours, w.shifts, w.cameras];
+const WORKER_COLUMNS = ['Worker', 'Worker ID', 'Mono', 'Recorded h', 'Approved h', 'Yield', 'Refused h', 'Waiting h', 'Shifts', 'Cameras'];
+const workerCells = (w: WorkerHours) => [w.name, w.workerId, w.monos.join(', '), w.recordedHours, w.approvedHours, w.yield?.toFixed(3), w.refusedHours, w.waitingHours, w.shifts, w.cameras];
 const FIRST_WORKERS = 20;
 
 // The workers under one operator over from..to, with their approved and recorded hours.
@@ -526,8 +526,9 @@ function OperatorWorkers({ id, name, from, to }: { id: string; name: string; fro
               <thead>
                 <tr className="text-xs text-muted">
                   <th scope="col" className="px-2 py-1.5 text-left font-semibold">Worker</th>
-                  <th scope="col" className="px-3 py-1.5 text-right font-semibold">Approved hours</th>
+                  <th scope="col" className="px-3 py-1.5 text-left font-semibold">Mono</th>
                   <th scope="col" className="px-3 py-1.5 text-right font-semibold">Recorded hours</th>
+                  <th scope="col" className="px-3 py-1.5 text-right font-semibold">Approved hours</th>
                   <th scope="col" className="w-[26%] px-3 py-1.5 text-left font-semibold">
                     <span className="inline-flex items-center gap-1.5"><span className="h-2 w-3 rounded-sm bg-accent" aria-hidden="true" />approved of <span className="h-2 w-3 rounded-sm bg-accent/25" aria-hidden="true" />recorded</span>
                   </th>
@@ -545,8 +546,9 @@ function OperatorWorkers({ id, name, from, to }: { id: string; name: string; fro
                       {/* Different workers can share a name: the end of the ID tells them apart. */}
                       {times.get(w.name)! > 1 && w.workerId && <span className="ml-1.5 font-mono text-xs font-normal text-faint">…{w.workerId.slice(-4)}</span>}
                     </td>
-                    <td className={cn(num, 'font-bold')}>{fmtNum(w.approvedHours, 1)}</td>
+                    <td className="px-3 py-1.5 font-mono">{w.monos.length ? w.monos.join(', ') : <span className="text-faint">—</span>}</td>
                     <td className={num}>{fmtNum(w.recordedHours, 1)}</td>
+                    <td className={cn(num, 'font-bold')}>{fmtNum(w.approvedHours, 1)}</td>
                     <td className="px-3 py-1.5">
                       <span className="relative block h-2" aria-hidden="true">
                         <span className="absolute inset-y-0 left-0 rounded-r-full bg-accent/25" style={{ width: `${(w.recordedHours / max) * 100}%` }} />

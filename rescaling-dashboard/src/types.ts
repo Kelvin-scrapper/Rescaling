@@ -131,6 +131,7 @@ export interface OperatorPerformanceResponse {
 export interface WorkerHours {
   workerId: string | null;
   name: string;
+  monos: string[]; // usually one; a week can have several
   approvedHours: number;
   recordedHours: number;
   refusedHours: number;

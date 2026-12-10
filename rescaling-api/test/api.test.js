@@ -514,8 +514,10 @@ describe('shifts', () => {
         { key: null, name: null, values: { cameras: 0, shifts: 0, recorded_hours: 0, approved_hours: 0, refused_hours: 0, waiting_hours: 0, reviewed_hours: 0, yield: null } },
       ];
       const range = `from=${day(6)}&to=${day(6)}`;
+      const hand = (worker_id, device_serial, deployed_by_name) => ({ worker_id, device_serial, deployed_by_name });
+      t.fake.field[day(6)] = { rows: [hand('w-2', 'MONO2', 'Perf One'), hand('w-2', 'MONO9', 'Someone Else'), hand('w-1', 'MONO1', 'Someone Else')], truncated: false };
       const under = await t.request('GET', `/shifts/performance/operators/perf-1/workers?${range}`, tokens.admin);
-      assert.deepEqual(under.body.workers.map((w) => [w.name, w.approvedHours, w.recordedHours]), [['Will High', 7, 8], ['Wanda Low', 1, 4], ['Worker not recorded', 0, 0]]);
+      assert.deepEqual(under.body.workers.map((w) => [w.name, w.monos, w.recordedHours, w.approvedHours]), [['Will High', ['MONO2'], 8, 7], ['Wanda Low', ['MONO1'], 4, 1], ['Worker not recorded', [], 0, 0]]);
       const asked = t.fake.calls.filter((c) => c.params.by === 'worker').at(-1).params;
       assert.deepEqual([asked.operator, asked.first_day, asked.last_day], ['perf-1', day(6), day(6)]);
       const every = (await t.request('GET', `/shifts/performance/workers?${range}`, tokens.admin)).body.workers;
