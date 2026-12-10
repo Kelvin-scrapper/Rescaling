@@ -123,6 +123,11 @@ export interface PerformanceManager extends PerformanceFigures {
   previous: PerformanceFigures | null;
 }
 
+export interface OperatorPerformanceResponse {
+  target: number;
+  days: (PerformanceFigures & { date: string })[];
+}
+
 export interface PerformanceResponse {
   view: 'day' | 'week' | 7 | 14 | 30;
   target: number;

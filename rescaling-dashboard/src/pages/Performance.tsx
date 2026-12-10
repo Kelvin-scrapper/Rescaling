@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, TriangleAlert } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, TriangleAlert } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { usePage } from '../lib/pageContext';
 import { cn, downloadCsv, fmtNum, fmtPct, longDay, shortDay } from '../lib/utils';
 import KpiCard from '../components/KpiCard';
 import { Card } from '../components/ui/card';
-import type { PerformanceFigures, PerformanceOperator, PerformanceResponse } from '../types';
+import type { OperatorPerformanceResponse, PerformanceFigures, PerformanceOperator, PerformanceResponse } from '../types';
 
 const VIEWS = [['day', 'Daily'], ['week', 'Weekly'], ['7', '7 days'], ['14', '14 days'], ['30', '30 days']];
 const NO_MANAGER = 'No manager set';
@@ -39,6 +39,7 @@ export default function Performance() {
   const view = VIEWS.some(([v]) => v === asked) ? asked! : 'day';
   const date = params.get('date');
   const manager = params.get('manager');
+  const openOperator = params.get('operator');
 
   useEffect(() => {
     let stale = false;
@@ -91,6 +92,12 @@ export default function Performance() {
   const rows = sortRows(picked ? data.operators.filter((o) => o.manager === picked.name) : data.operators, sort);
   const managers = [...data.managers].sort((a, b) => (b.hoursPerCamera ?? -1) - (a.hoursPerCamera ?? -1));
   const goTo = (d: string | null) => d && setParams((q) => { q.set('date', d); return q; });
+  const toggleOperator = (id: string) =>
+    setParams((q) => {
+      if (q.get('operator') === id) q.delete('operator');
+      else q.set('operator', id);
+      return q;
+    }, { replace: true });
   const pickManager = (name: string | null) =>
     setParams((q) => {
       if (name === null || name === manager) q.delete('manager');
@@ -227,7 +234,7 @@ export default function Performance() {
           </div>
           <p className="mt-1 text-[13px] text-muted">
             Approved h per camera is approved hours ÷ cameras with footage, per day; the mark on each bar is the {target} h target. Yield is approved ÷ (approved + refused).
-            {t.waitingHours > 0 && ` ${fmtNum(t.waitingHours, 1)} h still await review, so the newest days can rise.`}
+            {t.waitingHours > 0 && ` ${fmtNum(t.waitingHours, 1)} h still await review, so the newest days can rise.`} Click an operator for their own performance by day or week.
           </p>
         </div>
         <div className="overflow-x-auto border-t border-line">
@@ -249,20 +256,33 @@ export default function Performance() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((o) => (
-                <tr key={o.operatorId} className="border-b border-line-soft hover:bg-line-soft/70">
-                  <td className="whitespace-nowrap px-5 py-3 font-semibold">
-                    <Link to={`/operators/${encodeURIComponent(o.operatorId)}`} className="hover:text-accent hover:underline">{o.name}</Link>
-                    <div className="text-xs font-normal text-muted">{o.manager ?? NO_MANAGER}</div>
-                  </td>
-                  <RateCells row={o} target={target} scale={scale} />
-                  <td className="px-3 py-3 text-right font-mono">{fmtNum(o.cameras)}</td>
-                  <td className="px-3 py-3 text-right font-mono">{fmtNum(o.shifts)}</td>
-                  <td className="whitespace-nowrap px-5 py-3 text-[13px] font-semibold">
-                    <Status row={o} target={target} />
-                  </td>
-                </tr>
-              ))}
+              {rows.map((o) => {
+                const open = openOperator === o.operatorId;
+                return (
+                  <Fragment key={o.operatorId}>
+                    <tr onClick={() => toggleOperator(o.operatorId)} className={cn('cursor-pointer border-b border-line-soft hover:bg-line-soft/70', open && 'bg-accent-soft/60')}>
+                      <td className="whitespace-nowrap px-5 py-3 font-semibold">
+                        <button type="button" aria-expanded={open} onClick={(e) => { e.stopPropagation(); toggleOperator(o.operatorId); }} className="inline-flex items-center gap-1.5 hover:text-accent">
+                          {open ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
+                          {o.name}
+                        </button>
+                        <div className="pl-[21px] text-xs font-normal text-muted">{o.manager ?? NO_MANAGER}</div>
+                      </td>
+                      <RateCells row={o} target={target} scale={scale} />
+                      <td className="px-3 py-3 text-right font-mono">{fmtNum(o.cameras)}</td>
+                      <td className="px-3 py-3 text-right font-mono">{fmtNum(o.shifts)}</td>
+                      <td className="whitespace-nowrap px-5 py-3 text-[13px] font-semibold"><Status row={o} target={target} /></td>
+                    </tr>
+                    {open && (
+                      <tr>
+                        <td colSpan={COLUMNS.length + 1} className="border-b border-line bg-page px-5 py-4">
+                          <OperatorPanel key={`${data.view} ${to}`} id={o.operatorId} name={o.name} startView={isWeek ? 'week' : 'day'} startDate={to} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -279,6 +299,177 @@ const ARROW = 'flex h-10 w-10 items-center justify-center rounded-lg border bord
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 const daysFrom = (monday: string) => Array.from({ length: 7 }, (_, i) => addDays(monday, i));
 const hoursByDay = (data: PerformanceResponse) => new Map(data.approvedByDay.map((x) => [`${x.operatorId} ${x.day}`, x.approvedHours]));
+
+const mondayOf = (day: string) => addDays(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7));
+
+type DatedFigures = OperatorPerformanceResponse['days'][number];
+
+// Days added up into Monday-to-Sunday weeks, newest first; each is dated by its Monday.
+function toWeeks(days: DatedFigures[]): DatedFigures[] {
+  return [...new Set(days.map((d) => mondayOf(d.date)))].map((date) => {
+    const list = days.filter((d) => mondayOf(d.date) === date);
+    const sum = (k: 'days' | 'cameras' | 'shifts' | 'recordedHours' | 'approvedHours' | 'refusedHours' | 'waitingHours') => list.reduce((n, d) => n + d[k], 0);
+    const approvedHours = sum('approvedHours'), refusedHours = sum('refusedHours'), cameras = sum('cameras');
+    const reviewed = approvedHours + refusedHours;
+    return {
+      date, approvedHours, refusedHours, cameras, days: sum('days'), shifts: sum('shifts'), recordedHours: sum('recordedHours'), waitingHours: sum('waitingHours'),
+      yield: reviewed ? approvedHours / reviewed : null,
+      hoursPerCamera: cameras ? approvedHours / cameras : null,
+    };
+  });
+}
+
+// One operator's performance on a chosen day or week, above a list of their days or weeks.
+function OperatorPanel({ id, name, startView, startDate }: { id: string; name: string; startView: 'day' | 'week'; startDate: string }) {
+  const { refreshKey } = usePage();
+  const [data, setData] = useState<OperatorPerformanceResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [view, setView] = useState(startView);
+  const [date, setDate] = useState(startDate);
+
+  useEffect(() => {
+    let stale = false;
+    apiFetch<OperatorPerformanceResponse>(`/shifts/performance/operators/${encodeURIComponent(id)}`)
+      .then((d) => { if (!stale) { setData(d); setError(null); } })
+      .catch((e: Error) => { if (!stale) setError(e.message); });
+    return () => { stale = true; };
+  }, [id, refreshKey]);
+
+  if (error) return <p className="text-[13px] text-crit">{error}</p>;
+  if (!data) return <p className="text-[13px] text-muted">Loading performance…</p>;
+  if (!data.days.length) return <p className="text-[13px] text-muted">No footage from {name} yet.</p>;
+
+  const weekly = view === 'week';
+  const { target } = data;
+  const all = weekly ? toWeeks(data.days) : data.days;
+  const selected = weekly ? mondayOf(date) : date;
+  const current = all.find((d) => d.date === selected);
+  const earlier = all.find((d) => d.date < selected)?.date;
+  const later = all.filter((d) => d.date > selected).pop()?.date;
+  const label = (d: string) => (weekly ? `${longDay(d)} to ${longDay(addDays(d, 6))}` : longDay(d));
+  // The newest 30, or 30 around the selection when it is older than those.
+  const at = all.findIndex((d) => d.date <= selected);
+  const list = all.slice(at >= 30 ? at - 15 : 0).slice(0, 30);
+  const max = Math.max(1, ...list.map((d) => d.approvedHours));
+  const num = 'px-3 py-1.5 text-right font-mono';
+  const figures: [string, string][] = current
+    ? [
+        ['Approved hours', fmtNum(current.approvedHours, 1)],
+        ['Approved hours per camera', fmtNum(current.hoursPerCamera, 2)],
+        ['Yield', fmtPct(current.yield)],
+        ['Refused h', fmtNum(current.refusedHours, 1)],
+        ['Waiting h', fmtNum(current.waitingHours, 1)],
+        ['Recorded h', fmtNum(current.recordedHours, 1)],
+        [weekly ? 'Camera-days' : 'Cameras', fmtNum(current.cameras)],
+        ['Shifts', fmtNum(current.shifts)],
+      ]
+    : [];
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-3 pb-3">
+        <div role="group" aria-label={`Period for ${name}`} className="flex items-center gap-0.5 rounded-lg bg-line-soft p-1">
+          {([['day', 'Daily'], ['week', 'Weekly']] as const).map(([v, text]) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={view === v}
+              onClick={() => setView(v)}
+              className={cn('rounded-md px-3 py-1.5 text-sm font-semibold', view === v ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink')}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-1">
+          <button type="button" aria-label={weekly ? 'Earlier week' : 'Earlier day'} disabled={!earlier} onClick={() => earlier && setDate(earlier)} className={ARROW}>
+            <ChevronLeft size={18} aria-hidden="true" />
+          </button>
+          <input
+            type="date"
+            aria-label={weekly ? `Any day in the week, for ${name}` : `Day, for ${name}`}
+            value={date}
+            onChange={(e) => e.target.value && setDate(e.target.value)}
+            className="h-10 rounded-lg border border-line bg-surface px-3 font-mono text-[13px] outline-none focus:border-accent"
+          />
+          <button type="button" aria-label={weekly ? 'Later week' : 'Later day'} disabled={!later} onClick={() => later && setDate(later)} className={ARROW}>
+            <ChevronRight size={18} aria-hidden="true" />
+          </button>
+        </div>
+        <Link to={`/operators/${encodeURIComponent(id)}`} className="ml-auto text-[13px] font-semibold text-accent hover:underline">Deployments and devices</Link>
+      </div>
+
+      <div className="mb-4 rounded-lg border border-line bg-surface px-4 py-3" aria-live="polite">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
+          <h3 className="font-bold">{name} · {label(selected)}</h3>
+          {current && <span className="font-semibold"><Status row={current} target={target} /></span>}
+          {weekly && current && <span className="text-muted">{current.days} of 7 days with footage</span>}
+          {!weekly && current && (
+            <Link to={`/shifts?day=${selected}&operator=${encodeURIComponent(name)}`} className="font-semibold text-accent hover:underline">Monos and clips</Link>
+          )}
+        </div>
+        {current ? (
+          <dl className="mt-3 flex flex-wrap gap-x-8 gap-y-3">
+            {figures.map(([text, value], i) => (
+              <div key={text}>
+                <dt className="text-xs text-muted">{text}</dt>
+                <dd className={cn('font-bold', i === 0 ? 'text-[24px] leading-tight' : 'text-[17px] leading-[30px]')}>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <p className="mt-2 text-[13px] text-muted">
+            No footage {weekly ? 'that week' : 'that day'}, or Rescaling has not processed it yet. The latest is {label(all[0].date)}.
+          </p>
+        )}
+      </div>
+
+      <table className="w-full text-[13px]">
+        <thead>
+          <tr className="text-xs text-muted">
+            <th scope="col" className="px-2 py-1.5 text-left font-semibold">{weekly ? 'Week' : 'Day'}</th>
+            <th scope="col" className="w-[26%] px-3 py-1.5 text-left font-semibold">Approved hours</th>
+            <th scope="col" className="px-3 py-1.5 text-right font-semibold">Approved hours per camera</th>
+            <th scope="col" className="px-3 py-1.5 text-right font-semibold">Yield</th>
+            <th scope="col" className="px-3 py-1.5 text-right font-semibold">Refused h</th>
+            <th scope="col" className="px-3 py-1.5 text-right font-semibold">Waiting h</th>
+            <th scope="col" className="px-3 py-1.5 text-right font-semibold">Recorded h</th>
+            <th scope="col" className="px-3 py-1.5 text-right font-semibold">{weekly ? 'Camera-days' : 'Cameras'}</th>
+            <th scope="col" className="px-3 py-1.5 text-right font-semibold">Shifts</th>
+            <th scope="col" className="px-3 py-1.5 text-left font-semibold">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {list.map((d) => (
+            <tr key={d.date} onClick={() => setDate(d.date)} className={cn('cursor-pointer border-t border-line-soft hover:bg-line-soft/70', d.date === selected && 'bg-accent-soft/60')}>
+              <td className="whitespace-nowrap px-2 py-1.5">
+                <button type="button" aria-pressed={d.date === selected} onClick={(e) => { e.stopPropagation(); setDate(d.date); }} className="font-semibold hover:text-accent hover:underline">
+                  {label(d.date)}
+                </button>
+              </td>
+              <td className="px-3 py-1.5">
+                <div className="flex items-center gap-3">
+                  <span className="w-12 text-right font-mono font-bold">{fmtNum(d.approvedHours, 1)}</span>
+                  <span className="h-2 flex-1" aria-hidden="true">
+                    <span className="block h-full rounded-r-full bg-accent" style={{ width: `${(d.approvedHours / max) * 100}%` }} />
+                  </span>
+                </div>
+              </td>
+              <td className={num}>{fmtNum(d.hoursPerCamera, 2)}</td>
+              <td className={num}>{fmtPct(d.yield)}</td>
+              <td className={cn(num, 'text-muted')}>{fmtNum(d.refusedHours, 1)}</td>
+              <td className={cn(num, 'text-muted')}>{fmtNum(d.waitingHours, 1)}</td>
+              <td className={num}>{fmtNum(d.recordedHours, 1)}</td>
+              <td className={num}>{fmtNum(d.cameras)}</td>
+              <td className={num}>{fmtNum(d.shifts)}</td>
+              <td className="whitespace-nowrap px-3 py-1.5 font-semibold"><Status row={d} target={target} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 // Approved hours per operator for each day of the week, with the week's total.
 function WeekGrid({ data, from, rows, team }: { data: PerformanceResponse; from: string; rows: PerformanceOperator[]; team: string | null }) {

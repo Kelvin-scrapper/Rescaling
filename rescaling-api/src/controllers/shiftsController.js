@@ -135,4 +135,10 @@ async function performance(req, res) {
   });
 }
 
-module.exports = { list, devices, performance };
+// GET /shifts/performance/operators/:id — every day one operator has footage, newest first.
+async function operatorPerformance(req, res) {
+  const days = await Shift.dayTotals(req.params.id);
+  res.json({ target: TARGET_HOURS, days: days.map(({ day, ...f }) => ({ date: day, ...withRates(f) })) });
+}
+
+module.exports = { list, devices, performance, operatorPerformance };

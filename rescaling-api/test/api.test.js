@@ -503,6 +503,10 @@ describe('shifts', () => {
       assert.equal((await t.request('GET', '/shifts/performance', tokens.admin)).body.to, yesterday, 'newest day by default');
       assert.equal((await t.request('GET', '/shifts/performance?view=day&date=2000-01-01', tokens.admin)).body.to, day(13));
 
+      // One operator, day by day.
+      const oneOp = (await t.request('GET', '/shifts/performance/operators/perf-1', tokens.admin)).body;
+      assert.deepEqual(oneOp.days.map((d) => [d.date, d.approvedHours, d.hoursPerCamera]), [[day(6), 8, 4], [day(7), 4, 1], [day(13), 1, 1]]);
+
       // Weekly: Monday to Sunday, with each operator's approved hours per day.
       const weekly = (await t.request('GET', `/shifts/performance?view=week&date=${day(7)}`, tokens.admin)).body;
       assert.equal(new Date(weekly.from).getUTCDay(), 1);
