@@ -1,12 +1,12 @@
 import { Fragment, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, TriangleAlert } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, Download, TriangleAlert } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { usePage } from '../lib/pageContext';
 import { cn, downloadCsv, fmtNum, fmtPct, longDay, shortDay } from '../lib/utils';
 import KpiCard from '../components/KpiCard';
 import { Card } from '../components/ui/card';
-import type { OperatorPerformanceResponse, PerformanceFigures, PerformanceOperator, PerformanceResponse } from '../types';
+import type { AllWorkersResponse, OperatorPerformanceResponse, OperatorWorkersResponse, PerformanceFigures, PerformanceOperator, PerformanceResponse, WorkerHours } from '../types';
 
 const VIEWS = [['day', 'Daily'], ['week', 'Weekly'], ['7', '7 days'], ['14', '14 days'], ['30', '30 days']];
 const NO_MANAGER = 'No manager set';
@@ -231,10 +231,11 @@ export default function Performance() {
             {picked && (
               <button type="button" onClick={() => pickManager(null)} className="text-[13px] font-semibold text-accent hover:underline">Show all operators</button>
             )}
+            <span className="ml-auto"><ExportWorkers key={`${from} ${to}`} from={from} to={to} /></span>
           </div>
           <p className="mt-1 text-[13px] text-muted">
             Approved h per camera is approved hours ÷ cameras with footage, per day; the mark on each bar is the {target} h target. Yield is approved ÷ (approved + refused).
-            {t.waitingHours > 0 && ` ${fmtNum(t.waitingHours, 1)} h still await review, so the newest days can rise.`} Click an operator for their own performance by day or week.
+            {t.waitingHours > 0 && ` ${fmtNum(t.waitingHours, 1)} h still await review, so the newest days can rise.`} Click an operator for their workers and their own performance by day or week.
           </p>
         </div>
         <div className="overflow-x-auto border-t border-line">
@@ -424,6 +425,9 @@ function OperatorPanel({ id, name, startView, startDate }: { id: string; name: s
         )}
       </div>
 
+      {current && <OperatorWorkers key={`${selected} ${view}`} id={id} name={name} from={selected} to={weekly ? addDays(selected, 6) : selected} />}
+
+      <h4 className="pb-1 text-[13px] font-bold">{weekly ? 'All weeks' : 'All days'}</h4>
       <table className="w-full text-[13px]">
         <thead>
           <tr className="text-xs text-muted">
@@ -468,6 +472,129 @@ function OperatorPanel({ id, name, startView, startDate }: { id: string; name: s
         </tbody>
       </table>
     </div>
+  );
+}
+
+const WORKER_COLUMNS = ['Worker', 'Worker ID', 'Approved h', 'Recorded h', 'Yield', 'Refused h', 'Waiting h', 'Shifts', 'Cameras'];
+const workerCells = (w: WorkerHours) => [w.name, w.workerId, w.approvedHours, w.recordedHours, w.yield?.toFixed(3), w.refusedHours, w.waitingHours, w.shifts, w.cameras];
+const FIRST_WORKERS = 20;
+
+// The workers under one operator over from..to, with their approved and recorded hours.
+function OperatorWorkers({ id, name, from, to }: { id: string; name: string; from: string; to: string }) {
+  const { refreshKey } = usePage();
+  const [list, setList] = useState<WorkerHours[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
+
+  useEffect(() => {
+    let stale = false;
+    apiFetch<OperatorWorkersResponse>(`/shifts/performance/operators/${encodeURIComponent(id)}/workers?from=${from}&to=${to}`)
+      .then((d) => { if (!stale) { setList(d.workers); setError(null); } })
+      .catch((e: Error) => { if (!stale) setError(e.message); });
+    return () => { stale = true; };
+  }, [id, from, to, refreshKey]);
+
+  const num = 'px-3 py-1.5 text-right font-mono';
+  const footage = list?.filter((w) => w.recordedHours > 0).length ?? 0;
+  const max = Math.max(1, ...(list ?? []).map((w) => w.recordedHours));
+  const times = new Map<string, number>();
+  list?.forEach((w) => times.set(w.name, (times.get(w.name) ?? 0) + 1));
+
+  return (
+    <div className="mb-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-3 pb-1">
+        <h4 className="text-[13px] font-bold">
+          Workers{' '}
+          {list && <span className="font-normal text-muted">· {list.length} ({footage} with footage)</span>}
+        </h4>
+        {list && list.length > 0 && (
+          <button
+            type="button"
+            onClick={() => downloadCsv(`workers-${name.replace(/[^\w]+/g, '-')}-${from}-to-${to}.csv`, ['Operator', 'From', 'To', ...WORKER_COLUMNS], list.map((w) => [name, from, to, ...workerCells(w)]))}
+            className="inline-flex items-center gap-1 text-[13px] font-semibold text-accent hover:underline"
+          >
+            <Download size={14} aria-hidden="true" /> Export these workers
+          </button>
+        )}
+      </div>
+      {error ? <p className="py-2 text-[13px] text-crit">Couldn't load the workers: {error}</p>
+        : !list ? <p className="py-2 text-[13px] text-muted">Loading workers…</p>
+        : !list.length ? <p className="py-2 text-[13px] text-muted">Rescaling has no workers for this period.</p>
+        : (
+          <>
+            <table className="w-full text-[13px]">
+              <thead>
+                <tr className="text-xs text-muted">
+                  <th scope="col" className="px-2 py-1.5 text-left font-semibold">Worker</th>
+                  <th scope="col" className="px-3 py-1.5 text-right font-semibold">Approved hours</th>
+                  <th scope="col" className="px-3 py-1.5 text-right font-semibold">Recorded hours</th>
+                  <th scope="col" className="w-[26%] px-3 py-1.5 text-left font-semibold">
+                    <span className="inline-flex items-center gap-1.5"><span className="h-2 w-3 rounded-sm bg-accent" aria-hidden="true" />approved of <span className="h-2 w-3 rounded-sm bg-accent/25" aria-hidden="true" />recorded</span>
+                  </th>
+                  <th scope="col" className="px-3 py-1.5 text-right font-semibold">Yield</th>
+                  <th scope="col" className="px-3 py-1.5 text-right font-semibold">Refused h</th>
+                  <th scope="col" className="px-3 py-1.5 text-right font-semibold">Waiting h</th>
+                  <th scope="col" className="px-3 py-1.5 text-right font-semibold">Shifts</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(showAll ? list : list.slice(0, FIRST_WORKERS)).map((w) => (
+                  <tr key={w.workerId ?? 'none'} className="border-t border-line-soft">
+                    <td className="px-2 py-1.5 font-semibold" title={w.workerId ? `Worker ID ${w.workerId}` : undefined}>
+                      {w.name}
+                      {/* Different workers can share a name: the end of the ID tells them apart. */}
+                      {times.get(w.name)! > 1 && w.workerId && <span className="ml-1.5 font-mono text-xs font-normal text-faint">…{w.workerId.slice(-4)}</span>}
+                    </td>
+                    <td className={cn(num, 'font-bold')}>{fmtNum(w.approvedHours, 1)}</td>
+                    <td className={num}>{fmtNum(w.recordedHours, 1)}</td>
+                    <td className="px-3 py-1.5">
+                      <span className="relative block h-2" aria-hidden="true">
+                        <span className="absolute inset-y-0 left-0 rounded-r-full bg-accent/25" style={{ width: `${(w.recordedHours / max) * 100}%` }} />
+                        <span className="absolute inset-y-0 left-0 rounded-r-full bg-accent" style={{ width: `${(w.approvedHours / max) * 100}%` }} />
+                      </span>
+                    </td>
+                    <td className={num}>{fmtPct(w.yield)}</td>
+                    <td className={cn(num, 'text-muted')}>{fmtNum(w.refusedHours, 1)}</td>
+                    <td className={cn(num, 'text-muted')}>{fmtNum(w.waitingHours, 1)}</td>
+                    <td className={num}>{fmtNum(w.shifts)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {list.length > FIRST_WORKERS && (
+              <button type="button" onClick={() => setShowAll(!showAll)} className="mt-2 px-2 text-[13px] font-semibold text-accent hover:underline">
+                {showAll ? `Show the first ${FIRST_WORKERS}` : `Show all ${list.length} workers`}
+              </button>
+            )}
+          </>
+        )}
+    </div>
+  );
+}
+
+// Every operator's workers for the page's period, as one spreadsheet file.
+function ExportWorkers({ from, to }: { from: string; to: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const d = await apiFetch<AllWorkersResponse>(`/shifts/performance/workers?from=${from}&to=${to}`);
+      downloadCsv(`workers-${from}-to-${to}.csv`, ['Operator', 'Team manager', 'From', 'To', ...WORKER_COLUMNS], d.workers.map((w) => [w.operator, w.manager, from, to, ...workerCells(w)]));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <span className="inline-flex flex-wrap items-center gap-3 text-[13px]">
+      {error && <span role="alert" className="text-crit">{error}</span>}
+      <button type="button" disabled={busy} onClick={run} className="inline-flex items-center gap-1 font-semibold text-accent hover:underline disabled:opacity-60">
+        <Download size={14} aria-hidden="true" /> {busy ? 'Getting workers…' : 'Export all workers'}
+      </button>
+    </span>
   );
 }
 

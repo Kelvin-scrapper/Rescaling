@@ -1,6 +1,7 @@
 const Shift = require('../models/Shift');
 const Footage = require('../models/Footage');
 const { isDay } = require('../utils/dates');
+const { workersOf } = require('../utils/workerHours');
 
 // GET /shifts[?day=YYYY-MM-DD]
 // Days that have shift data, plus per-operator figures for the requested day
@@ -141,4 +142,48 @@ async function operatorPerformance(req, res) {
   res.json({ target: TARGET_HOURS, days: days.map(({ day, ...f }) => ({ date: day, ...withRates(f) })) });
 }
 
-module.exports = { list, devices, performance, operatorPerformance };
+const realDay = (d) => isDay(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`));
+
+// ?from=&to= as { from, to }, or null when they are not a valid range.
+function rangeOf({ from, to }) {
+  return realDay(from) && realDay(to) && from <= to ? { from, to } : null;
+}
+
+const BAD_RANGE = { error: 'from and to must be YYYY-MM-DD, from first' };
+
+// GET /shifts/performance/operators/:id/workers?from=&to= — the operator's
+// workers with their recorded and approved hours.
+async function operatorWorkers(req, res) {
+  const days = rangeOf(req.query);
+  if (!days) return res.status(400).json(BAD_RANGE);
+  try {
+    res.json({ ...days, workers: await workersOf(req.params.id, days.from, days.to) });
+  } catch (err) {
+    res.status(502).json({ error: err.message });
+  }
+}
+
+// GET /shifts/performance/workers?from=&to= — the same for every operator with footage.
+async function allWorkers(req, res) {
+  const days = rangeOf(req.query);
+  if (!days) return res.status(400).json(BAD_RANGE);
+  const operators = await Shift.totals(days.from, days.to);
+  const lists = new Array(operators.length);
+  let next = 0;
+  const run = async () => {
+    for (let i = next++; i < operators.length; i = next++) {
+      lists[i] = await workersOf(operators[i].operatorId, days.from, days.to);
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: 4 }, run)); // 4 operators at a time
+  } catch (err) {
+    return res.status(502).json({ error: err.message });
+  }
+  res.json({
+    ...days,
+    workers: operators.flatMap((o, i) => lists[i].map((w) => ({ operatorId: o.operatorId, operator: o.name, manager: o.manager, ...w }))),
+  });
+}
+
+module.exports = { list, devices, performance, operatorPerformance, operatorWorkers, allWorkers };

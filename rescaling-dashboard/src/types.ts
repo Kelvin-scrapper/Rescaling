@@ -128,6 +128,30 @@ export interface OperatorPerformanceResponse {
   days: (PerformanceFigures & { date: string })[];
 }
 
+export interface WorkerHours {
+  workerId: string | null;
+  name: string;
+  approvedHours: number;
+  recordedHours: number;
+  refusedHours: number;
+  waitingHours: number;
+  cameras: number;
+  shifts: number;
+  yield: number | null;
+}
+
+export interface OperatorWorkersResponse {
+  from: string;
+  to: string;
+  workers: WorkerHours[];
+}
+
+export interface AllWorkersResponse {
+  from: string;
+  to: string;
+  workers: (WorkerHours & { operatorId: string; operator: string; manager: string | null })[];
+}
+
 export interface PerformanceResponse {
   view: 'day' | 'week' | 7 | 14 | 30;
   target: number;

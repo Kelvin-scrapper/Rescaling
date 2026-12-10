@@ -507,6 +507,23 @@ describe('shifts', () => {
       const oneOp = (await t.request('GET', '/shifts/performance/operators/perf-1', tokens.admin)).body;
       assert.deepEqual(oneOp.days.map((d) => [d.date, d.approvedHours, d.hoursPerCamera]), [[day(6), 8, 4], [day(7), 4, 1], [day(13), 1, 1]]);
 
+      // The workers under an operator.
+      t.fake.workers['perf-1'] = [
+        { key: 'w-1', name: 'Wanda Low', values: { cameras: 1, shifts: 1, recorded_hours: 4, approved_hours: 1, refused_hours: 3, waiting_hours: 0, reviewed_hours: 4, yield: 0.25 } },
+        { key: 'w-2', name: 'Will High', values: { cameras: 1, shifts: 2, recorded_hours: 8, approved_hours: 7, refused_hours: 1, waiting_hours: 0, reviewed_hours: 8, yield: 0.875 } },
+        { key: null, name: null, values: { cameras: 0, shifts: 0, recorded_hours: 0, approved_hours: 0, refused_hours: 0, waiting_hours: 0, reviewed_hours: 0, yield: null } },
+      ];
+      const range = `from=${day(6)}&to=${day(6)}`;
+      const under = await t.request('GET', `/shifts/performance/operators/perf-1/workers?${range}`, tokens.admin);
+      assert.deepEqual(under.body.workers.map((w) => [w.name, w.approvedHours, w.recordedHours]), [['Will High', 7, 8], ['Wanda Low', 1, 4], ['Worker not recorded', 0, 0]]);
+      const asked = t.fake.calls.filter((c) => c.params.by === 'worker').at(-1).params;
+      assert.deepEqual([asked.operator, asked.first_day, asked.last_day], ['perf-1', day(6), day(6)]);
+      const every = (await t.request('GET', `/shifts/performance/workers?${range}`, tokens.admin)).body.workers;
+      assert.deepEqual(every.map((w) => [w.operator, w.manager, w.workerId]), [['Perf One', 'Perf Boss', 'w-2'], ['Perf One', 'Perf Boss', 'w-1'], ['Perf One', 'Perf Boss', null]]);
+      for (const q of ['', 'from=x&to=y', `from=${day(1)}&to=${day(6)}`, 'from=2026-13-45&to=2026-13-46']) {
+        assert.equal((await t.request('GET', `/shifts/performance/operators/perf-1/workers?${q}`, tokens.admin)).status, 400);
+      }
+
       // Weekly: Monday to Sunday, with each operator's approved hours per day.
       const weekly = (await t.request('GET', `/shifts/performance?view=week&date=${day(7)}`, tokens.admin)).body;
       assert.equal(new Date(weekly.from).getUTCDay(), 1);
