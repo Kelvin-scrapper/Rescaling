@@ -55,16 +55,21 @@ async function dayBounds() {
   return rows[0];
 }
 
-// Each operator's figures added up over from..to (one operator when operatorId is given).
+// Each operator's figures added up over from..to (one operator when operatorId is given),
+// with the team manager Rescaling says they report to now. A manager who also
+// deploys cameras counts in their own team.
 async function totals(from, to, operatorId = null) {
   const { rows } = await pool.query(
-    `SELECT s.operator_id AS "operatorId", o.name, COUNT(*)::int AS days,
+    `SELECT s.operator_id AS "operatorId", o.name,
+            CASE WHEN r.roles LIKE '%manager%' THEN r.name ELSE NULLIF(r.reports_to, '') END AS manager,
+            COUNT(*)::int AS days,
             COALESCE(SUM(s.cameras), 0)::int AS cameras, COALESCE(SUM(s.shifts), 0)::int AS shifts,
             COALESCE(SUM(s.recorded_hours), 0) AS "recordedHours", COALESCE(SUM(s.approved_hours), 0) AS "approvedHours",
             COALESCE(SUM(s.refused_hours), 0) AS "refusedHours", COALESCE(SUM(s.waiting_hours), 0) AS "waitingHours"
      FROM operator_shifts s JOIN operators o ON o.id = s.operator_id
+     LEFT JOIN operator_return_stats r ON r.operator_id = s.operator_id
      WHERE s.day BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR s.operator_id = $3)
-     GROUP BY s.operator_id, o.name ORDER BY o.name`,
+     GROUP BY s.operator_id, o.name, r.roles, r.name, r.reports_to ORDER BY o.name`,
     [from, to, operatorId]
   );
   return rows;

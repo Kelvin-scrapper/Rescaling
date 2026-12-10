@@ -458,7 +458,9 @@ describe('shifts', () => {
     const add = (n, op, cameras, approved, refused) => t.db.query(
       `INSERT INTO operator_shifts (day, operator_id, cameras, shifts, recorded_hours, approved_hours, refused_hours, waiting_hours)
        VALUES ($1, $2, $3, 1, $4, $5, $6, 1)`, [day(n), op, cameras, approved + refused + 1, approved, refused]);
-    await t.db.query("INSERT INTO operators (id, name) VALUES ('perf-1', 'Perf One') ON CONFLICT DO NOTHING");
+    await t.db.query("INSERT INTO operators (id, name) VALUES ('perf-1', 'Perf One'), ('perf-m', 'Perf Boss') ON CONFLICT DO NOTHING");
+    await t.db.query(`INSERT INTO operator_return_stats (operator_id, name, roles, reports_to)
+      VALUES ('perf-1', 'Perf One', 'operator', 'Perf Boss'), ('perf-m', 'Perf Boss', 'manager,operator', 'Top Boss')`);
     try {
       await add(6, 'perf-1', 2, 8, 2);   // first day of the 7
       await add(7, 'perf-1', 4, 4, 4);   // last day of the 7 before
@@ -473,9 +475,21 @@ describe('shifts', () => {
       assert.equal(one.yield, 0.8, 'waiting hours are not counted as refused');
       assert.equal(one.previous.hoursPerCamera, 1);
       assert.equal(one.previous.yield, 0.5);
+      assert.equal(one.manager, 'Perf Boss');
       assert.equal(res.body.operators.find((o) => o.operatorId === 'op-e').previous, null);
       assert.equal(res.body.totals.approvedHours, 23);
       assert.equal(res.body.totals.cameras, 7);
+
+      // Team managers: one who also deploys counts in their own team.
+      await add(0, 'perf-m', 8, 2, 0);
+      const { managers } = (await t.request('GET', '/shifts/performance?days=7', tokens.admin)).body;
+      assert.equal(managers.length, 2);
+      const boss = managers.find((m) => m.name === 'Perf Boss');
+      assert.equal(boss.operators, 2);
+      assert.equal(boss.onTarget, 1);
+      assert.equal(boss.hoursPerCamera, 1, 'total hours over total cameras, not an average of averages');
+      assert.equal(boss.previous.hoursPerCamera, 1);
+      assert.equal(managers.find((m) => m.name === null).operators, 1, 'no manager in Rescaling');
 
       const longer = await t.request('GET', '/shifts/performance?days=14', tokens.admin);
       assert.equal(longer.body.comparable, false, 'history does not reach the 14 days before');
@@ -485,8 +499,9 @@ describe('shifts', () => {
       }
       assert.equal((await t.request('GET', '/shifts/performance')).status, 401);
     } finally {
-      await t.db.query("DELETE FROM operator_shifts WHERE operator_id = 'perf-1'");
-      await t.db.query("DELETE FROM operators WHERE id = 'perf-1'");
+      await t.db.query("DELETE FROM operator_shifts WHERE operator_id IN ('perf-1', 'perf-m')");
+      await t.db.query("DELETE FROM operators WHERE id IN ('perf-1', 'perf-m')");
+      await t.db.query("DELETE FROM operator_return_stats WHERE operator_id IN ('perf-1', 'perf-m')");
     }
   });
 });

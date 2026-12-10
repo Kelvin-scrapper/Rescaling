@@ -44,8 +44,23 @@ function addUp(rows) {
   ));
 }
 
+// One entry per team manager; operators with no manager in Rescaling are grouped under null.
+function byManager(now, before) {
+  return [...new Set(now.map((r) => r.manager))].map((name) => {
+    const team = now.filter((r) => r.manager === name);
+    const was = before.filter((r) => r.manager === name);
+    return {
+      name,
+      operators: team.length,
+      onTarget: team.filter((r) => withRates(r).hoursPerCamera >= TARGET_HOURS).length,
+      ...addUp(team),
+      previous: was.length ? addUp(was) : null,
+    };
+  });
+}
+
 // GET /shifts/performance?days=7|14|30
-// Operators over the last N days up to the newest processed day, and over the
+// Operators and team managers over the last N days up to the newest processed day, and over the
 // N days before (only when the stored history covers all of them).
 async function performance(req, res) {
   const days = req.query.days === undefined ? 14 : Number(req.query.days);
@@ -62,6 +77,7 @@ async function performance(req, res) {
     days, target: TARGET_HOURS, from, to, prevFrom, prevTo, firstDay: first, comparable,
     totals: addUp(now),
     previous: comparable ? addUp(before) : null,
+    managers: byManager(now, before),
     operators: now.map((r) => ({
       ...withRates(r),
       previous: byId.has(r.operatorId) ? withRates(byId.get(r.operatorId)) : null,

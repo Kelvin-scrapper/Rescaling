@@ -112,6 +112,14 @@ export interface PerformanceFigures {
 export interface PerformanceOperator extends PerformanceFigures {
   operatorId: string;
   name: string;
+  manager: string | null;
+  previous: PerformanceFigures | null;
+}
+
+export interface PerformanceManager extends PerformanceFigures {
+  name: string | null; // null: operators with no manager in Rescaling
+  operators: number;
+  onTarget: number;
   previous: PerformanceFigures | null;
 }
 
@@ -126,6 +134,7 @@ export interface PerformanceResponse {
   comparable: boolean;
   totals: PerformanceFigures;
   previous: PerformanceFigures | null;
+  managers: PerformanceManager[];
   operators: PerformanceOperator[];
 }
 
